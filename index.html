@@ -299,7 +299,8 @@ h1, h2, h3, h4, p { margin: 0; }
 .xfer p { margin: 4px 0 0; max-width: 60ch; }
 .xfer textarea { display: block; width: 100%; max-width: 36rem; min-height: 4.8em; margin-top: 8px; padding: .5rem .6rem; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: var(--fg); font: .78rem/1.35 ui-monospace, Consolas, monospace; word-break: break-all; resize: vertical; }
 .xfer .actions { margin-top: 10px; }
-.xfer input.pcode { display: block; width: 100%; max-width: 21rem; margin-top: 8px; padding: .5rem .6rem; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: var(--fg); font: 600 1.05rem/1.3 ui-monospace, Consolas, monospace; letter-spacing: .08em; text-transform: uppercase; }
+.xfer .pcode { display: block; width: 100%; max-width: 21rem; min-height: 0; margin-top: 8px; padding: .5rem .6rem; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: var(--fg); font: 600 1.05rem/1.3 ui-monospace, Consolas, monospace; letter-spacing: .08em; text-transform: uppercase; }
+.xfer textarea.pcode { resize: none; overflow: hidden; white-space: pre; word-break: normal; }
 .xfer .textlink { min-height: 32px; padding: .3rem .2rem; border: 0; background: none; color: var(--fg-dim); font: inherit; font-size: .82rem; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .xfer .textlink:hover { color: var(--fg); }
 .inh > p { margin: 0; max-width: 62ch; font-size: .92rem; color: var(--fg-dim); }
@@ -1107,6 +1108,7 @@ function finish() {
   m.endings[S.ending] = true; m.runs = (m.runs || 0) + 1;
   if (m.paid !== S.seed) { for (const k of BANK) m.earned[k] += S.left[k]; m.paid = S.seed; } /* banked once, even if the tab closed before the term's last save */
   if (S.turn > LAST_SPAN && hardOf(S) >= m.hard && hardOf(S) < HARD.length) { m.hard = hardOf(S) + 1; S.opened = m.hard; }
+  m.last = termNote(S);   /* for the progress code once this save is gone */
   saveMeta(m);
 }
 
@@ -5727,7 +5729,7 @@ function guideHTML() {
 
   const live = S && S.phase !== 'ended';
   const reset = `<ul>
-    <li><b>Saving.</b> The game saves itself on this device after every action. Close it and come back, and the title screen offers Continue. Each browser and device keeps its own save. To carry your endings, inheritance and hardship to another, copy the progress code on the title screen and enter it there; a term in progress stays on its device.</li>
+    <li><b>Saving.</b> The game saves itself on this device after every action. Close it and come back, and the title screen offers Continue. Each browser and device keeps its own save. To carry your endings, inheritance and hardship to another, copy the progress code on the title screen and enter it there; a term in progress stays on its device. The code also notes your latest term in brief, for a playtest report.</li>
     <li><b>Restart.</b> The Restart button at the top right abandons the current term and returns to the title screen. It asks first. Endings you have found and the inheritance are kept. ${show('restart', 'the Restart button')}</li>
     <li><b>After an ending,</b> “Wake another Governor” starts a new term.</li>
     <li><b>Endings.</b> There are ${ENDING_ORDER.length}. Six come from what the colony built or chose, four from how you governed, and four from how a term can fail.</li>
@@ -6199,10 +6201,11 @@ function foundHTML() {
   return `<div class="found"><span class="eyebrow">Endings found: ${n} of ${ENDING_ORDER.length}</span><div class="end-grid">${ENDING_ORDER.map(id => m.endings[id] ? `<span class="got">${esc(ENDINGS[id].title)}</span>` : `<span aria-label="Not yet found">· · ·</span>`).join('')}</div></div>`;
 }
 /* ---------- codes ----------
-   A progress code carries what lasts between terms (endings found, the inheritance's bank and ranks, the hardship opened)
-   in 20 Crockford base-32 characters: 80 bits of fields and a 20-bit check. A term is far too big for that, so it stays
-   on its device. The ending screen can still copy a finished term whole (HALFLIGHT1:, base64 JSON, tens of kilobytes),
-   for playtests and bug reports; it loads anywhere, as it always did. */
+   A progress code carries what lasts between terms (endings found, the inheritance's bank and ranks, the hardship opened,
+   terms played) and the latest term in brief, in 40 Crockford base-32 characters: 180 bits of fields and a 20-bit check.
+   The brief is for playtest reports and is never loaded back. Older 20-character codes (80 bits, no brief) still read.
+   A term is far too big for a code like this, so it stays on its device; the ending screen can still copy a finished
+   term whole (HALFLIGHT1:, base64 JSON, tens of kilobytes), and that loads anywhere, as it always did. */
 const CODE_TAG = 'HALFLIGHT1:';
 function saveCode() {
   const b = new TextEncoder().encode(JSON.stringify({ s: loadSave(), m: loadMeta() }));
@@ -6221,42 +6224,75 @@ function readCode(text) {
   } catch (e) { return null; }
 }
 const B32 = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
-/* Field widths in bits. Banked stock is kept up to 32767 a kind, far past the price of every rank (2625 food at most). */
+/* Field widths in bits. PCODE is the old 20-character code, read only. PCODE2 is the 40-character code: banked stock up to
+   8191 a kind (every rank together costs 2625 food at most), terms played up to 15, then the latest term in brief:
+   te how it stands (0 under way, 1-14 the ending in ENDING_ORDER, 15 given up), tn the span it reached (0: no term on
+   record), th its hardship, to one bit for each of spans 1-40 that saw a work order, tk orders, td decisions, tm minutes
+   of play, tf/tp/tw food, parts and power in store. Every figure is floored, then clamped to its width. */
 const PCODE = [['v', 2], ['end', 14], ['hard', 3], ['perks', 16], ['food', 15], ['parts', 15], ['energy', 15]], PCODE_SUM = 20;
+const PCODE2 = [['v', 2], ['end', 14], ['hard', 3], ['perks', 16], ['food', 13], ['parts', 13], ['energy', 13], ['runs', 4],
+  ['te', 4], ['tn', 6], ['th', 3], ['to', 40], ['tk', 7], ['td', 8], ['tm', 8], ['tf', 9], ['tp', 9], ['tw', 8]];
+/* A term in brief, kept in meta.last when a term ends or is given up, so the code still has it after the save is gone.
+   Minutes count the gaps between the play clock's stamps, each gap at most five (term_report.py reads breaks the same way). */
+function termNote(s, quit) {
+  const J = s.journal || [], ord = new Set(), i = ENDING_ORDER.indexOf(s.ending);
+  for (const e of J) if (e.k === 'order' && e.title !== 'Standing policy' && e.t >= 1 && e.t <= 40) ord.add(e.t);
+  const at = (s.history || []).concat(J).map(x => x.at).filter(x => typeof x === 'number' && isFinite(x)).sort((a, b) => a - b);
+  let sec = 0;
+  for (let k = 1; k < at.length; k++) sec += Math.min(300, at[k] - at[k - 1]);
+  return { e: s.phase === 'ended' && i >= 0 ? i + 1 : quit ? 15 : 0, n: s.turn, h: s.hard || 0, o: [...ord].sort((a, b) => a - b),
+           k: (s.counts || {}).orders, d: (s.counts || {}).decisions, m: Math.round(sec / 60), f: s.food, p: s.parts, w: s.energy };
+}
+/* The term the code should describe: the one in play or saved here, else the last one that ended or was given up. */
+const latestTerm = m => { const sv = S || loadSave(); return sv ? termNote(sv) : (m.last && typeof m.last === 'object' ? m.last : null); };
+function noteQuit(sv) { if (!sv || sv.phase === 'ended') return; const m = loadMeta(); m.last = termNote(sv, true); saveMeta(m); }
 function pcodeSum(bits) {   /* FNV-1a over the field bits, folded to 20 bits */
   let h = 2166136261;
   for (let i = 0; i < bits.length; i += 8) { let b = 0; for (let j = 0; j < 8; j++) b = b * 2 + (bits[i + j] || 0); h = Math.imul(h ^ b, 16777619); }
   return ((h >>> 0) ^ (h >>> 20)) & 0xFFFFF;
 }
-function progressCode(m) {
-  const v = { v: 1, end: 0, hard: m.hard, perks: 0 }, bits = [];
+function progressCode(m, t) {
+  const v = { v: 2, end: 0, hard: m.hard, perks: 0, runs: m.runs }, bits = [];
   ENDING_ORDER.forEach((id, i) => { if (m.endings[id]) v.end += 2 ** i; });
   for (let i = PERKS.length - 1; i >= 0; i--) v.perks = v.perks * (PERKS[i].max + 1) + (m.perks[PERKS[i].id] || 0);   /* mixed radix: 55,296 combinations */
-  for (const k of BANK) v[k] = Math.min(32767, m.earned[k]);
-  for (const [k, w] of PCODE) for (let i = w - 1; i >= 0; i--) bits.push(Math.floor(v[k] / 2 ** i) % 2);
+  for (const k of BANK) v[k] = m.earned[k];
+  if (t) {
+    Object.assign(v, { te: t.e, tn: t.n, th: t.h, tk: t.k, td: t.d, tm: t.m, tf: t.f, tp: t.p, tw: t.w, to: 0 });
+    for (const n of new Set(Array.isArray(t.o) ? t.o.map(Math.floor) : [])) if (n >= 1 && n <= 40) v.to += 2 ** (n - 1);
+  }
+  for (const [k, w] of PCODE2) { const x = clamp(Math.floor(+v[k]) || 0, 0, 2 ** w - 1); for (let i = w - 1; i >= 0; i--) bits.push(Math.floor(x / 2 ** i) % 2); }
   const sum = pcodeSum(bits);
   for (let i = PCODE_SUM - 1; i >= 0; i--) bits.push((sum >>> i) & 1);
   let out = '';
   for (let i = 0; i < bits.length; i += 5) out += B32[bits.slice(i, i + 5).reduce((a, b) => a * 2 + b, 0)];
   return out;
 }
-/* Case, spaces and dashes don't matter, and I, L and O read as 1, 1 and 0. Returns { m } for useCode(), or null. */
+/* Case, spaces and dashes don't matter, and I, L and O read as 1, 1 and 0. Returns { m } for useCode(), plus t, the
+   latest term in brief, from a 40-character code (null when it had no term on record); or null if the code is bad. */
 function readProgress(text) {
   const t = String(text || '').toUpperCase().replace(/[\s-]+/g, '').replace(/[IL]/g, '1').replace(/O/g, '0');
-  if (t.length !== 20 || /[^0-9A-HJKMNP-TV-Z]/.test(t)) return null;
+  const F = t.length === 20 ? PCODE : t.length === 40 ? PCODE2 : null;
+  if (!F || /[^0-9A-HJKMNP-TV-Z]/.test(t)) return null;
   const bits = [], v = {};
   for (const c of t) { const n = B32.indexOf(c); for (let i = 4; i >= 0; i--) bits.push((n >> i) & 1); }
   let p = 0;
-  for (const [k, w] of PCODE) { let x = 0; for (let i = 0; i < w; i++) x = x * 2 + bits[p++]; v[k] = x; }
+  for (const [k, w] of F) { let x = 0; for (let i = 0; i < w; i++) x = x * 2 + bits[p++]; v[k] = x; }
   let sum = 0;
   for (let i = 0; i < PCODE_SUM; i++) sum = sum * 2 + bits[p++];
-  if (v.v !== 1 || sum !== pcodeSum(bits.slice(0, bits.length - PCODE_SUM)) || v.hard > HARD.length || v.end >= 2 ** ENDING_ORDER.length) return null;
+  if (v.v !== (F === PCODE ? 1 : 2) || sum !== pcodeSum(bits.slice(0, bits.length - PCODE_SUM)) || v.hard > HARD.length || v.end >= 2 ** ENDING_ORDER.length) return null;
   const endings = {}, perks = {};
   ENDING_ORDER.forEach((id, i) => { if (Math.floor(v.end / 2 ** i) % 2) endings[id] = true; });
   let q = v.perks;
   for (const d of PERKS) { const r = q % (d.max + 1); q = Math.floor(q / (d.max + 1)); if (r) perks[d.id] = r; }
   if (q) return null;
-  return { m: { endings, earned: { food: v.food, parts: v.parts, energy: v.energy }, perks, hard: v.hard, pv: 2 } };
+  const m = { endings, earned: { food: v.food, parts: v.parts, energy: v.energy }, perks, hard: v.hard, pv: 2 };
+  if (F === PCODE) return { m };
+  if (v.th > HARD.length) return null;
+  m.runs = v.runs;
+  const spans = [];
+  for (let i = 0; i < 40; i++) if (Math.floor(v.to / 2 ** i) % 2) spans.push(i + 1);
+  return { m, t: v.tn ? { state: v.te === 0 ? 'under way' : v.te === 15 ? 'given up' : 'ended', ending: v.te >= 1 && v.te <= 14 ? ENDING_ORDER[v.te - 1] : null,
+    span: v.tn, hard: v.th, orderSpans: spans, orders: v.tk, decisions: v.td, minutes: v.tm, food: v.tf, parts: v.tp, energy: v.tw } : null };
 }
 function useCode(o) {
   const m = loadMeta(), got = (o.m && typeof o.m.endings === 'object' && o.m.endings) || {}, runs = o.m && o.m.runs;
@@ -6275,13 +6311,13 @@ function useCode(o) {
 }
 function xferHTML() {
   const msg = UI.xferMsg ? `<span class="hint" role="status">${esc(UI.xferMsg)}</span>` : '';
-  if (UI.xfer === 'out') return `<div class="xfer"><label class="eyebrow" for="xfer-code">Your progress code</label><input id="xfer-code" class="pcode" readonly spellcheck="false" value="${esc(UI.xferCode)}"><div class="actions"><button class="btn small" data-act="xferclose">Done</button>${msg}</div></div>`;
+  if (UI.xfer === 'out') return `<div class="xfer"><label class="eyebrow" for="xfer-code">Your progress code</label><textarea id="xfer-code" class="pcode" readonly rows="2" spellcheck="false">${esc(UI.xferCode.slice(0, 20) + '\n' + UI.xferCode.slice(20))}</textarea><div class="actions"><button class="btn small" data-act="xferclose">Done</button>${msg}</div></div>`;
   if (UI.xfer === 'full') return `<div class="xfer"><label class="eyebrow" for="xfer-code">The full term</label><p>Every choice and every span of this term, for a bug report or a playtest. It also loads on another device.</p><textarea id="xfer-code" readonly spellcheck="false">${esc(UI.xferCode)}</textarea><div class="actions"><button class="btn small" data-act="xferclose">Done</button>${msg}</div></div>`;
   if (UI.xfer === 'in') return `<div class="xfer"><label class="eyebrow" for="xfer-code">Enter a code</label><p>A progress code adds its endings, advantages and hardship to what is here, and banked stock takes the larger figure. An older long save code also replaces any term saved here.</p><input id="xfer-code" class="pcode" spellcheck="false" autocomplete="off" autocapitalize="characters" value="${esc(UI.xferDraft)}"><div class="actions"><button class="btn small primary" data-act="xferload">Load it</button><button class="btn small" data-act="xferclose">Cancel</button>${msg}</div></div>`;
   const m = loadMeta(), any = Object.keys(m.endings).length || hasInheritance(m) || m.hard > 0, sv = loadSave();
   /* A finished term stays on the device until the next one begins, so it can still be copied whole after a reload. */
   const full = sv && sv.phase === 'ended' ? `<button class="textlink" data-act="xferfull">Copy Governor ${esc(sv.name)}’s finished term</button>` : '';
-  return `<div class="xfer"><span class="eyebrow">Progress code</span><p>Your term saves itself on this device. To carry your endings, inheritance and hardship to another browser or device, copy your progress code here and enter it there. A term in progress stays where it is.</p><div class="actions"><button class="btn small" data-act="xferout"${any ? '' : ' disabled'}>Copy progress code</button><button class="btn small" data-act="xferin">Enter a code</button>${full}${msg}</div></div>`;
+  return `<div class="xfer"><span class="eyebrow">Progress code</span><p>Your term saves itself on this device. To carry your endings, inheritance and hardship to another browser or device, copy your progress code here and enter it there. A term in progress stays where it is. The code also notes your latest term in brief, for a playtest report.</p><div class="actions"><button class="btn small" data-act="xferout"${any ? '' : ' disabled'}>Copy progress code</button><button class="btn small" data-act="xferin">Enter a code</button>${full}${msg}</div></div>`;
 }
 /* ---------- the inheritance: spent on the ending screen, or on the title screen between terms ---------- */
 const hasInheritance = m => Object.keys(m.perks).length > 0 || BANK.some(k => m.earned[k] > 0);
@@ -6306,7 +6342,7 @@ const xferShut = () => { UI.xfer = null; UI.xferMsg = ''; UI.xferDraft = ''; };
 /* The progress code, and the finished term whole. Waking another governor clears the term, so this is the last place to copy it. */
 function endXferHTML() {
   if (UI.xfer === 'out' || UI.xfer === 'full') return xferHTML();
-  return `<div class="xfer"><span class="eyebrow">Progress code</span><p>Your endings, inheritance and hardship in twenty characters, to carry to another browser or device.</p><div class="actions"><button class="btn small" data-act="xferout">Copy progress code</button><button class="textlink" data-act="xferfull">Copy the full term</button></div></div>`;
+  return `<div class="xfer"><span class="eyebrow">Progress code</span><p>Your endings, inheritance and hardship in forty characters, to carry to another browser or device. It also notes this term in brief, for a playtest report.</p><div class="actions"><button class="btn small" data-act="xferout">Copy progress code</button><button class="textlink" data-act="xferfull">Copy the full term</button></div></div>`;
 }
 function leaveHTML() {
   /* S.left already includes the hardship bonus, so the store itself is read from S, and the bonus is named apart. */
@@ -6511,7 +6547,7 @@ function act(a, d) {
       UI.name = cleanName(($('#gov-name') || {}).value) || UI.name; top = true;
       const sv = loadSave();
       if (sv && sv.phase !== 'ended' && !UI.confirmBegin) { UI.confirmBegin = true; break; } /* a live term is only overwritten on a second, explicit yes */
-      UI.confirmBegin = false; xferShut(); begin(UI.name); break;
+      UI.confirmBegin = false; xferShut(); noteQuit(sv); begin(UI.name); break;
     }
     case 'beginno': UI.confirmBegin = false; top = true; break;
     case 'resume': { const sv = loadSave(); if (sv) { S = sv; setTerm(S); UI.confirmBegin = false; xferShut(); top = true; } break; }
@@ -6548,7 +6584,8 @@ function act(a, d) {
     case 'xferout': case 'xferfull': {
       const k = a === 'xferfull' ? 'full' : 'out';
       if (k === 'full' && (loadSave() || {}).phase !== 'ended') break;   /* only a finished term is offered whole */
-      UI.xfer = k; UI.xferCode = k === 'full' ? saveCode() : progressCode(loadMeta());
+      const m = loadMeta();
+      UI.xfer = k; UI.xferCode = k === 'full' ? saveCode() : progressCode(m, latestTerm(m));
       UI.xferMsg = k === 'full' ? 'Select all of it and copy it.' : 'Write it down, or copy it.';
       if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(UI.xferCode).then(() => { if (UI.xfer === k) { UI.xferMsg = k === 'full' ? 'Copied the full term.' : 'Copied. On the other device, choose “Enter a code”.'; keepFocus(render); } }, () => {});
       break;
@@ -6556,11 +6593,11 @@ function act(a, d) {
     case 'xferin': UI.xfer = 'in'; UI.xferMsg = ''; UI.xferDraft = ''; break;
     case 'xferload': {
       const v = ($('#xfer-code') || {}).value || '', o = readProgress(v) || readCode(v);
-      if (!o) { UI.xferDraft = v; UI.xferMsg = /HALFLIGHT1:/i.test(v) ? 'That code could not be read. Check that all of it was copied.' : 'That code could not be read. A progress code is 20 letters and numbers; check each one.'; break; }
+      if (!o) { UI.xferDraft = v; UI.xferMsg = /HALFLIGHT1:/i.test(v) ? 'That code could not be read. Check that all of it was copied.' : 'That code could not be read. A progress code is 40 letters and numbers (20 in older ones); check each one.'; break; }
       UI.xfer = null; UI.xferDraft = ''; UI.confirmBegin = false; UI.xferMsg = useCode(o); freshPreview(); top = true; break;
     }
     case 'xferclose': xferShut(); break;
-    case 'newyes': case 'again': UI.confirmNew = false; UI.confirmBegin = false; UI.jspan = null; UI.flash = null; xferShut(); S = null; setTerm(S); clearSave(); freshPreview(); UI.name = DEFAULT_NAMES[Math.floor(Math.random() * DEFAULT_NAMES.length)]; top = true; break;
+    case 'newyes': case 'again': noteQuit(S || loadSave()); UI.confirmNew = false; UI.confirmBegin = false; UI.jspan = null; UI.flash = null; xferShut(); S = null; setTerm(S); clearSave(); freshPreview(); UI.name = DEFAULT_NAMES[Math.floor(Math.random() * DEFAULT_NAMES.length)]; top = true; break;
     default: return;
   }
   keepFocus(render);
