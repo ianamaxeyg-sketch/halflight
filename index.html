@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; font-src data:; media-src data: blob:; base-uri 'none'; form-action 'none'; manifest-src 'self'; worker-src 'self'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="description" content="A narrative simulation. Govern a stranded colony on the twilight band of a world with no morning: forty spans, seven councillors, one long night.">
+<meta name="description" content="A narrative simulation. Govern a stranded colony on the twilight band of a world with no morning: up to forty spans, seven councillors, one long night.">
 <meta name="theme-color" content="#0f0e19">
 <meta property="og:type" content="website">
 <meta property="og:title" content="The Halflight Mandate">
-<meta property="og:description" content="A narrative simulation. Govern a stranded colony on the twilight band of a world with no morning: forty spans, seven councillors, one long night.">
+<meta property="og:description" content="A narrative simulation. Govern a stranded colony on the twilight band of a world with no morning: up to forty spans, seven councillors, one long night.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2034%2034%22%3E%3Crect%20width%3D%2234%22%20height%3D%2234%22%20rx%3D%227%22%20fill%3D%22%230f0e19%22%2F%3E%3Cpath%20d%3D%22M6%2020a11%2011%200%200%201%2022%200z%22%20fill%3D%22%23f2a65e%22%2F%3E%3Cpath%20d%3D%22M3%2020h28%22%20stroke%3D%22%23ede8dd%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%2F%3E%3Cpath%20d%3D%22M9%2025h16M13%2029.5h8%22%20stroke%3D%22%238b86a3%22%20stroke-width%3D%221.6%22%20stroke-linecap%3D%22round%22%2F%3E%3C%2Fsvg%3E">
 <style>:root{padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}[hidden]{display:none!important}img{max-width:100%}</style>
 <title>The Halflight Mandate</title>
@@ -548,13 +548,17 @@ kbd { font: 600 .78rem/1 var(--f-ui); padding: .12rem .4rem; border: 1px solid v
 /* The Halflight Mandate: core simulation.
    State (S) is plain JSON so it can be saved. Content lives in EVENTS, CHARS, ORDERS, GOALS, ENDINGS. */
 const VERSION = 1, SAVE_KEY = 'halflight.save.v1', META_KEY = 'halflight.meta.v1';
-/* A term is TERM_LEN spans. The calendar was written for 20, so every span named in a rule or a line of text is a span
-   of that plan, placed in the running term by sp(); was(t) is the span of the plan that span t plays as. Saves from
-   before the longer term carry no len and keep 20 spans: setTerm() points LAST_SPAN and the Dimming at whichever term
-   S is, so it runs whenever S changes. */
-const TERM_LEN = 40, START_DAY = 431, COHORT = 24, SPAN_MIN = 3, FOOD_KEEP = 200;
+/* A term is s.light spans of light, then the Dimming, which runs to its last span, s.len. Each term draws both from its
+   seed: light from LIGHT_SPANS, dark from DARK_SPANS. The calendar was written for 20 spans, 16 of light and 4 of dark,
+   so every span named in a rule or a line of text is a span of that plan, placed in the running term by sp(): plan spans
+   1 to 17 spread over the light (17 is the first dark span), 17 to 21 over the dark. was(t) is the span of the plan that
+   span t plays as. Saves from before the drawn terms carry no light and keep a fifth of the term dark (40 spans, 8 dark);
+   saves from before the longer term carry no len either and keep 20. setTerm() points LAST_SPAN and the Dimming at
+   whichever term S is, so it runs whenever S changes; with no term it describes SAMPLE_TERM, for the title's guide. */
+const LIGHT_SPANS = [24, 30], DARK_SPANS = [8, 10], SAMPLE_TERM = { len: 36, light: 27 };
+const START_DAY = 431, COHORT = 24, SPAN_MIN = 3, FOOD_KEEP = 200;
 const spoilage = food => food > FOOD_KEEP ? Math.round((food - FOOD_KEEP) * 0.2) : 0;   /* the stores keep 200; a fifth of anything over spoils each span */
-let LAST_SPAN = TERM_LEN, DIM_START = 0, DIM_END = TERM_LEN;   /* set by setTerm() just below */
+let LAST_SPAN = 0, LIGHT = 0, DIM_START = 0, DIM_END = 0;   /* set by setTerm() just below */
 const RACK = [0, 14, 26, 37, 47, 56], HEARTH = [0, 30, 44, 58], MIRROR = [0, 14, 22, 30];
 const RATION = { lean: 0.75, tiered: 0.87, standard: 1, generous: 1.2 };
 const RES = ['food', 'energy', 'morale', 'pop', 'sleepers', 'parts', 'dead'];
@@ -582,13 +586,17 @@ const pick = a => a[Math.floor(rnd() * a.length)];
 const chance = p => rnd() < p;
 const shuffled = a => { const b = a.slice(); for (let i = b.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [b[i], b[j]] = [b[j], b[i]]; } return b; };
 const day = (t = S.turn) => START_DAY + t * 10;
-const sp = n => n <= 1 ? n : Math.ceil((n - 1) * LAST_SPAN / 20) + 1;
+const sp = n => n <= 1 ? n : n <= 17 ? Math.ceil((n - 1) * LIGHT / 16) + 1 : LIGHT + 1 + Math.ceil((n - 17) * (LAST_SPAN - LIGHT) / 4);
 const was = t => { let n = Math.min(t, 1); while (sp(n + 1) <= t) n++; return n; };
-const at20 = t => t <= 1 ? t : 1 + (t - 1) * 20 / LAST_SPAN;
-const numW = n => n < 20 ? ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'][Math.max(0, n)]
+const at20 = t => t <= 1 ? t : t <= LIGHT + 1 ? 1 + (t - 1) * 16 / LIGHT : 17 + (t - LIGHT - 1) * 4 / (LAST_SPAN - LIGHT);
+/* The shape of the term a seed draws. hash01 leaves S.rng alone, so the draw changes nothing else in the term. */
+const drawTerm = seed => { const a = LIGHT_SPANS, b = DARK_SPANS, light = a[0] + Math.floor(hash01(seed, 9001) * (a[1] - a[0] + 1));
+  return { light, len: light + b[0] + Math.floor(hash01(seed, 9002) * (b[1] - b[0] + 1)) }; };
+const numW = n => n === 100 ? 'a hundred' : n < 20 ? ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'][Math.max(0, n)]
   : n < 100 ? ['twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'][Math.floor(n / 10) - 2] + (n % 10 ? '-' + numW(n % 10) : '') : String(n);
 const NumW = n => numW(n).replace(/^./, c => c.toUpperCase());
-function setTerm(s) { LAST_SPAN = s ? s.len || 20 : TERM_LEN; DIM_START = sp(17); DIM_END = LAST_SPAN; }
+const ordW = n => numW(n).replace(/(one|two|three|five|eight|nine|twelve|y)$|$/, (m, w) => ({ one: 'first', two: 'second', three: 'third', five: 'fifth', eight: 'eighth', nine: 'ninth', twelve: 'twelfth', y: 'ieth' })[w] || 'th');
+function setTerm(s) { const t = s || SAMPLE_TERM; LAST_SPAN = t.len || 20; LIGHT = t.light || Math.round(LAST_SPAN * 4 / 5); DIM_START = LIGHT + 1; DIM_END = LAST_SPAN; }
 setTerm(null);
 const gov = () => 'Governor ' + S.name;
 const plural = (n, one, many) => n + ' ' + (n === 1 ? one : (many || one + 's'));
@@ -599,10 +607,10 @@ const heatAt = t => { const u = was(t); return u <= 15 ? 1 : u === 16 ? 1.15 : u
 const integF = i => 0.4 + 0.6 * i / 100;
 
 function newState(name, seed) {
-  const chars = {};
+  const chars = {}, shape = drawTerm(seed);
   for (const id in CHARS) chars[id] = { trust: CHARS[id].trust, infl: CHARS[id].infl, mem: [], cd: 0 };
   return {
-    v: VERSION, name, seed, rng: seed | 0, len: TERM_LEN, hard: 0,
+    v: VERSION, name, seed, rng: seed | 0, len: shape.len, light: shape.light, hard: 0,
     turn: 0, phase: 'event',
     food: 64, energy: 40, cap: 100, morale: 46, pop: 312, sleepers: 188, parts: 26, dead: 38,
     lost: 0, lostSleepers: 0, salvage: 200,
@@ -1121,6 +1129,7 @@ function validSave(j) {
     const obj = v => !!v && typeof v === 'object' && !Array.isArray(v), nums = o => o == null || (obj(o) && Object.values(o).every(num));
     if (!j || j.v !== VERSION || !j.chars || typeof j.name !== 'string') return false;
     if (j.len != null && !(Number.isInteger(j.len) && j.len >= 20 && j.len <= 60)) return false;
+    if (j.light != null && !(j.len != null && Number.isInteger(j.light) && j.light >= 16 && j.light <= j.len - 4)) return false;
     if (!['flags', 'counts', 'streak', 'cause', 'seen', 'npcs', 'sites', 'policy', 'axes'].every(k => obj(j[k])) || !Array.isArray(j.report)) return false;
     if (!nums(j.counts) || !nums(j.streak) || !nums(j.cause)) return false;
     /* Everything below is drawn on screen without further checks, so it must be the type the renderer expects. */
@@ -5594,7 +5603,8 @@ function guideHTML() {
     <li><b>Check the standing policy</b> under Colony if food or morale is sliding.</li>
     <li><b>Press End span.</b> The colony eats, burns power and wears down. The next report tells you how it went.</li>
   </ol>
-  <p>A term lasts ${LAST_SPAN} spans. The sun is gone for spans ${DIM_START} to ${LAST_SPAN}, and everything before that is preparation.</p>`;
+  ${S ? `<p>This term lasts ${LAST_SPAN} spans: ${LIGHT} of light, then ${LAST_SPAN - LIGHT} of dark. The sun is gone for spans ${DIM_START} to ${LAST_SPAN}, and everything before that is preparation. Every term draws its own length: ${LIGHT_SPANS[0]} to ${LIGHT_SPANS[1]} spans of light, then ${DARK_SPANS[0]} to ${DARK_SPANS[1]} of dark.</p>`
+    : `<p>Every term draws its own length when you wake: ${LIGHT_SPANS[0]} to ${LIGHT_SPANS[1]} spans of light, then ${DARK_SPANS[0]} to ${DARK_SPANS[1]} of dark, and everything before the dark is preparation. Until you wake, the span numbers in this guide are for a term of ${LIGHT} light spans and ${LAST_SPAN - LIGHT} dark; after that, they are your term’s.</p>`}`;
 
   const screen = `<ul>
     <li><b>Top bar.</b> The span and day, the countdown to the Dimming, and four gauges: food, energy, morale and people. Parts, free crews, the names on the Plate, Guide and Restart are at the top right. ${show('gauges', 'the gauges')}</li>
@@ -5716,7 +5726,7 @@ function guideHTML() {
 
   const inherit = `<p>Every term after your first starts a little stronger, if you leave it something.</p>
   <ul>
-    <li><b>What passes on.</b> When a term ends, the food, parts and power left in store pass to the governors woken after you. A term that reaches first light passes on all of it. A term cut short passes on a share: ${({ 20: 'a twentieth', 30: 'a thirtieth', 40: 'a fortieth' })[LAST_SPAN] || '1/' + LAST_SPAN} for each span it lasted, so half after span ${Math.round(LAST_SPAN / 2)}. A term abandoned with Restart passes on nothing.</li>
+    <li><b>What passes on.</b> When a term ends, the food, parts and power left in store pass to the governors woken after you. A term that reaches first light passes on all of it. A term cut short passes on a share: ${/^(eight|eleven)/.test(numW(LAST_SPAN)) ? 'an' : 'a'} ${ordW(LAST_SPAN)} for each span it lasted, so half after span ${Math.round(LAST_SPAN / 2)}. A term abandoned with Restart passes on nothing.</li>
     <li><b>Spending it.</b> On the ending screen, or under “The inheritance” on the title screen. Each advantage is bought with the stock it builds on. Rank 2 costs twice what rank 1 did, and rank 3 three times. Whatever you do not spend is kept for later.</li>
     <li><b>When they apply.</b> They are permanent. Every term you begin afterwards starts with them, and a term already under way keeps what it began with. Day one of the journal lists what a term inherited. Lasting effects, like hardier strains in the Racks, are listed under Threads, in effect.</li>
     <li>Holding stock back at the end of a term is a choice like any other: what you bank for the next governor, this colony does not get.</li>
@@ -6224,14 +6234,19 @@ function readCode(text) {
   } catch (e) { return null; }
 }
 const B32 = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
-/* Field widths in bits. PCODE is the old 20-character code, read only. PCODE2 is the 40-character code: banked stock up to
-   8191 a kind (every rank together costs 2625 food at most), terms played up to 15, then the latest term in brief:
-   te how it stands (0 under way, 1-14 the ending in ENDING_ORDER, 15 given up), tn the span it reached (0: no term on
-   record), th its hardship, to one bit for each of spans 1-40 that saw a work order, tk orders, td decisions, tm minutes
-   of play, tf/tp/tw food, parts and power in store. Every figure is floored, then clamped to its width. */
+/* Field widths in bits. PCODE3 is the code written now, 40 characters: banked stock up to 4095 food, 2047 parts and
+   2047 power (every rank together costs 2625 food, 390 parts and 1575 power), terms played up to 15, then the latest
+   term in brief: te how it stands (0 under way, 1-14 the ending in ENDING_ORDER, 15 given up), tn the span it reached
+   (0: no term on record), th its hardship, tl and tz its spans of light and dark above the least a term draws (7 and 3:
+   a term from before terms drew their length), to one bit for each of spans 1-40 that saw a work order, tk orders,
+   td decisions, tm minutes of play, tf/tp/tw food, parts and power in store. Every figure is floored, then clamped to
+   its width. PCODE (20 characters) and PCODE2 (40, with stock up to 8191 and no shape) are older codes, read only. */
 const PCODE = [['v', 2], ['end', 14], ['hard', 3], ['perks', 16], ['food', 15], ['parts', 15], ['energy', 15]], PCODE_SUM = 20;
 const PCODE2 = [['v', 2], ['end', 14], ['hard', 3], ['perks', 16], ['food', 13], ['parts', 13], ['energy', 13], ['runs', 4],
   ['te', 4], ['tn', 6], ['th', 3], ['to', 40], ['tk', 7], ['td', 8], ['tm', 8], ['tf', 9], ['tp', 9], ['tw', 8]];
+const PCODE3 = [['v', 2], ['end', 14], ['hard', 3], ['perks', 16], ['food', 12], ['parts', 11], ['energy', 11], ['runs', 4],
+  ['te', 4], ['tn', 6], ['th', 3], ['tl', 3], ['tz', 2], ['to', 40], ['tk', 7], ['td', 8], ['tm', 8], ['tf', 9], ['tp', 9], ['tw', 8]];
+const PCODES = { 1: PCODE, 2: PCODE2, 3: PCODE3 };
 /* A term in brief, kept in meta.last when a term ends or is given up, so the code still has it after the save is gone.
    Minutes count the gaps between the play clock's stamps, each gap at most five (term_report.py reads breaks the same way). */
 function termNote(s, quit) {
@@ -6241,6 +6256,7 @@ function termNote(s, quit) {
   let sec = 0;
   for (let k = 1; k < at.length; k++) sec += Math.min(300, at[k] - at[k - 1]);
   return { e: s.phase === 'ended' && i >= 0 ? i + 1 : quit ? 15 : 0, n: s.turn, h: s.hard || 0, o: [...ord].sort((a, b) => a - b),
+           l: s.light || null, z: s.light ? s.len - s.light : null,
            k: (s.counts || {}).orders, d: (s.counts || {}).decisions, m: Math.round(sec / 60), f: s.food, p: s.parts, w: s.energy };
 }
 /* The term the code should describe: the one in play or saved here, else the last one that ended or was given up. */
@@ -6252,15 +6268,17 @@ function pcodeSum(bits) {   /* FNV-1a over the field bits, folded to 20 bits */
   return ((h >>> 0) ^ (h >>> 20)) & 0xFFFFF;
 }
 function progressCode(m, t) {
-  const v = { v: 2, end: 0, hard: m.hard, perks: 0, runs: m.runs }, bits = [];
+  const v = { v: 3, end: 0, hard: m.hard, perks: 0, runs: m.runs, tl: 7, tz: 3 }, bits = [];
   ENDING_ORDER.forEach((id, i) => { if (m.endings[id]) v.end += 2 ** i; });
   for (let i = PERKS.length - 1; i >= 0; i--) v.perks = v.perks * (PERKS[i].max + 1) + (m.perks[PERKS[i].id] || 0);   /* mixed radix: 55,296 combinations */
   for (const k of BANK) v[k] = m.earned[k];
   if (t) {
     Object.assign(v, { te: t.e, tn: t.n, th: t.h, tk: t.k, td: t.d, tm: t.m, tf: t.f, tp: t.p, tw: t.w, to: 0 });
     for (const n of new Set(Array.isArray(t.o) ? t.o.map(Math.floor) : [])) if (n >= 1 && n <= 40) v.to += 2 ** (n - 1);
+    const l = t.l - LIGHT_SPANS[0], z = t.z - DARK_SPANS[0];
+    if (Number.isInteger(l) && Number.isInteger(z) && l >= 0 && l < 7 && z >= 0 && z < 3 && t.l <= LIGHT_SPANS[1] && t.z <= DARK_SPANS[1]) Object.assign(v, { tl: l, tz: z });
   }
-  for (const [k, w] of PCODE2) { const x = clamp(Math.floor(+v[k]) || 0, 0, 2 ** w - 1); for (let i = w - 1; i >= 0; i--) bits.push(Math.floor(x / 2 ** i) % 2); }
+  for (const [k, w] of PCODE3) { const x = clamp(Math.floor(+v[k]) || 0, 0, 2 ** w - 1); for (let i = w - 1; i >= 0; i--) bits.push(Math.floor(x / 2 ** i) % 2); }
   const sum = pcodeSum(bits);
   for (let i = PCODE_SUM - 1; i >= 0; i--) bits.push((sum >>> i) & 1);
   let out = '';
@@ -6268,18 +6286,20 @@ function progressCode(m, t) {
   return out;
 }
 /* Case, spaces and dashes don't matter, and I, L and O read as 1, 1 and 0. Returns { m } for useCode(), plus t, the
-   latest term in brief, from a 40-character code (null when it had no term on record); or null if the code is bad. */
+   latest term in brief, from a 40-character code (null when it had no term on record; its light and dark are null when
+   the code or the term came before terms drew their length); or null if the code is bad. */
 function readProgress(text) {
   const t = String(text || '').toUpperCase().replace(/[\s-]+/g, '').replace(/[IL]/g, '1').replace(/O/g, '0');
-  const F = t.length === 20 ? PCODE : t.length === 40 ? PCODE2 : null;
-  if (!F || /[^0-9A-HJKMNP-TV-Z]/.test(t)) return null;
+  if ((t.length !== 20 && t.length !== 40) || /[^0-9A-HJKMNP-TV-Z]/.test(t)) return null;
   const bits = [], v = {};
   for (const c of t) { const n = B32.indexOf(c); for (let i = 4; i >= 0; i--) bits.push((n >> i) & 1); }
+  const F = PCODES[bits[0] * 2 + bits[1]];   /* the version, the first two bits */
+  if (!F || (F === PCODE) !== (t.length === 20)) return null;
   let p = 0;
   for (const [k, w] of F) { let x = 0; for (let i = 0; i < w; i++) x = x * 2 + bits[p++]; v[k] = x; }
   let sum = 0;
   for (let i = 0; i < PCODE_SUM; i++) sum = sum * 2 + bits[p++];
-  if (v.v !== (F === PCODE ? 1 : 2) || sum !== pcodeSum(bits.slice(0, bits.length - PCODE_SUM)) || v.hard > HARD.length || v.end >= 2 ** ENDING_ORDER.length) return null;
+  if (sum !== pcodeSum(bits.slice(0, bits.length - PCODE_SUM)) || v.hard > HARD.length || v.end >= 2 ** ENDING_ORDER.length) return null;
   const endings = {}, perks = {};
   ENDING_ORDER.forEach((id, i) => { if (Math.floor(v.end / 2 ** i) % 2) endings[id] = true; });
   let q = v.perks;
@@ -6291,7 +6311,9 @@ function readProgress(text) {
   m.runs = v.runs;
   const spans = [];
   for (let i = 0; i < 40; i++) if (Math.floor(v.to / 2 ** i) % 2) spans.push(i + 1);
-  return { m, t: v.tn ? { state: v.te === 0 ? 'under way' : v.te === 15 ? 'given up' : 'ended', ending: v.te >= 1 && v.te <= 14 ? ENDING_ORDER[v.te - 1] : null,
+  const drawn = F === PCODE3 && v.tl < 7 && v.tz < 3, light = drawn ? LIGHT_SPANS[0] + v.tl : null, dark = drawn ? DARK_SPANS[0] + v.tz : null;
+  if (drawn && (light > LIGHT_SPANS[1] || dark > DARK_SPANS[1])) return null;
+  return { m, t: v.tn ? { light, dark, state: v.te === 0 ? 'under way' : v.te === 15 ? 'given up' : 'ended', ending: v.te >= 1 && v.te <= 14 ? ENDING_ORDER[v.te - 1] : null,
     span: v.tn, hard: v.th, orderSpans: spans, orders: v.tk, decisions: v.td, minutes: v.tm, food: v.tf, parts: v.tp, energy: v.tw } : null };
 }
 function useCode(o) {
@@ -6367,7 +6389,7 @@ function titleHTML() {
     `<h2>The Halflight Mandate</h2><p class="lede">A colony ship came down on a world with no morning. The charter named you its governor from the first day. You were woken on day 431.</p>` +
     `<ul class="howto"><li>${ico('book')}<span>Each span the colony brings you its hardest question. The council reads every option before you choose, and each of them remembers what you did.</span></li>` +
     `<li>${ico('map')}<span>Between decisions, send your work crews to sites on the map to repair them, build on them or strip them.</span></li>` +
-    `<li>${ico('sun')}<span>In ${numW(DIM_START - 1)} spans the sun goes under the horizon for ${numW(DIM_END - DIM_START + 1)}. Everything you build is for that.</span></li></ul>` +
+    `<li>${ico('sun')}<span>After ${numW(LIGHT_SPANS[0])} to ${numW(LIGHT_SPANS[1])} spans the sun goes under the horizon for ${numW(DARK_SPANS[0])} to ${numW(DARK_SPANS[1])}. Each term draws its own. Everything you build is for that.</span></li></ul>` +
     `<div class="field"><label class="eyebrow" for="gov-name">Governor’s name</label><input id="gov-name" type="text" maxlength="24" autocomplete="off" spellcheck="false" value="${esc(UI.name)}"></div>` +
     `<div class="actions">` + (sv && sv.phase !== 'ended'
       ? (UI.confirmBegin
