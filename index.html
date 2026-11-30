@@ -554,7 +554,9 @@ const VERSION = 1, SAVE_KEY = 'halflight.save.v1', META_KEY = 'halflight.meta.v1
    1 to 17 spread over the light (17 is the first dark span), 17 to 21 over the dark. was(t) is the span of the plan that
    span t plays as. Saves from before the drawn terms carry no light and keep a fifth of the term dark (40 spans, 8 dark);
    saves from before the longer term carry no len either and keep 20. setTerm() points LAST_SPAN and the Dimming at
-   whichever term S is, so it runs whenever S changes; with no term it describes SAMPLE_TERM, for the title's guide. */
+   whichever term S is, so it runs whenever S changes; with no term it describes SAMPLE_TERM, for the title's guide.
+   The tables below are built once, at load, so text in them that names a span must be a getter or a function: a plain
+   template literal would keep the sample term's number in every term. */
 const LIGHT_SPANS = [24, 30], DARK_SPANS = [8, 10], SAMPLE_TERM = { len: 36, light: 27 };
 const START_DAY = 431, COHORT = 24, SPAN_MIN = 3, FOOD_KEEP = 200;
 const spoilage = food => food > FOOD_KEEP ? Math.round((food - FOOD_KEEP) * 0.2) : 0;   /* the stores keep 200; a fifth of anything over spoils each span */
@@ -810,6 +812,20 @@ function canChoose(c) {
   if (c.req) { const r = c.req(S); if (r !== true) return r || 'Not possible now'; }
   return true;
 }
+/* What a choice does by itself, before its run(): its effects, its pull on the axes, the council's reaction, its sway. */
+function applyOwn(ch, note) {
+  if (ch.fx) for (const k in ch.fx) gain(k, ch.fx[k]);
+  if (ch.tags) applyTags(ch.tags);
+  for (const id in S.chars) { const d = stance(id, ch); if (d) trust(id, d, note); }
+  if (ch.infl) for (const id in ch.infl) infl(id, ch.infl[id]);
+}
+/* The state those leave behind, which is the one run() tests. Nothing in the real state is touched. */
+function afterOwn(ch) {
+  const real = S;
+  S = Object.assign({}, real, { axes: Object.assign({}, real.axes), chars: {} });
+  for (const id in real.chars) S.chars[id] = Object.assign({}, real.chars[id]);
+  try { applyOwn(ch); return S; } finally { S = real; }
+}
 function choose(i) {
   if (!S || S.phase !== 'event' || !S.cur || S.cur.stage !== 'ask') return false;
   const ev = EVENTS[S.cur.id], ch = visibleChoices(ev)[i];
@@ -820,10 +836,7 @@ function choose(i) {
   const title = S.cur.title || evTitle(ev), note = ch.log || ('chose: ' + ch.label);
   const ji = log(ev.kind, title, 'You ' + note + '.', { choice: ch.label, from: S.cur.o ? S.cur.o.ji : null, ot: S.cur.o ? S.cur.o.t : null });
   S.ctx = { t: S.turn, title, ji };
-  if (ch.fx) for (const k in ch.fx) gain(k, ch.fx[k]);
-  if (ch.tags) applyTags(ch.tags);
-  for (const id in S.chars) { const d = stance(id, ch); if (d) trust(id, d, note); }
-  if (ch.infl) for (const id in ch.infl) infl(id, ch.infl[id]);
+  applyOwn(ch, note);
   const ran = ch.run ? ch.run(S) : null, extra = typeof ran === 'string' || Array.isArray(ran) ? ran : null; /* a run() that returns a number must not become a paragraph */
   const out = typeof ch.out === 'function' ? ch.out(S) : ch.out;
   const reacts = Object.keys(S.chars).map(id => ({ id, d: S.chars[id].trust - tb[id] }))
@@ -1485,7 +1498,7 @@ Object.assign(ORDERS, {
   },
   spire: {
     site: 'ridge', show: s => s.flags.spire === 'committed' || s.flags.spire === 'quiet',
-    label: s => 'Raise the Spire (stage ' + Math.min(3, s.sites.ridge.stage + 1) + ' of 3)', desc: `A tight-beam array to hail the Slow Mercy. The window closes after span ${sp(16) - 1}.`,
+    label: s => 'Raise the Spire (stage ' + Math.min(3, s.sites.ridge.stage + 1) + ' of 3)', get desc() { return `A tight-beam array to hail the Slow Mercy. The window closes after span ${sp(16) - 1}.`; },
     cost: { parts: 24 }, tags: { return: 1, wrights: 1 }, trust: { reyes: 3 }, memo: 'raised the Spire',
     can: s => s.sites.ridge.stage >= 3 ? 'The Spire is finished' : (s.turn < sp(16) || 'The hail window has closed'),
     run: s => {
@@ -1495,7 +1508,7 @@ Object.assign(ORDERS, {
   },
   hollows: {
     site: 'hollows', show: s => s.flags.hollows === 'refuge' || s.flags.hollows === 'settled',
-    label: s => 'Fit out the Hollows (stage ' + Math.min(3, s.sites.hollows.stage + 1) + ' of 3)', desc: `Sealed galleries, vent taps and bunks. Stage 2, finished before span ${sp(15)}, can shelter the colony.`,
+    label: s => 'Fit out the Hollows (stage ' + Math.min(3, s.sites.hollows.stage + 1) + ' of 3)', get desc() { return `Sealed galleries, vent taps and bunks. Stage 2, finished before span ${sp(15)}, can shelter the colony.`; },
     cost: { parts: 20 }, tags: { outriders: 1, roots: 1 }, trust: { hadley: 3 }, memo: 'fitted out the Hollows',
     can: s => s.sites.hollows.stage < 3 || 'The Hollows are ready',
     run: s => {
@@ -1558,82 +1571,82 @@ for (const id in PROJECTS) {
 /* ---------- council asks and the governor's promises ---------- */
 const byEnd = (turn, test) => s => s.turn >= sp(turn) ? (test(s) ? 'kept' : 'broken') : null;
 Object.assign(GOALS, {
-  k_stores: { who: 'kovac', round: 1, by: 8, text: `Keep the stores at 35 or better through span ${sp(8)}.`, check: s => s.food < 35 ? 'broken' : null, late: 'kept',
+  k_stores: { who: 'kovac', round: 1, by: 8, get text() { return `Keep the stores at 35 or better through span ${sp(8)}.`; }, check: s => s.food < 35 ? 'broken' : null, late: 'kept',
     memo: ['kept the stores above 35 as he asked', 'let the stores fall under 35'],
-    kept: { line: `Kovač asked for stores above 35 through span ${sp(8)}. You held the line, and he noticed.` }, broken: { line: 'The stores fell under 35. Kovač asked for one thing and did not get it.' } },
-  k_power: { who: 'kovac', round: 1, by: 8, text: `Have 50 reserve power banked at the end of span ${sp(8)}.`, check: byEnd(8, s => s.energy >= 50),
+    kept: { get line() { return `Kovač asked for stores above 35 through span ${sp(8)}. You held the line, and he noticed.`; } }, broken: { line: 'The stores fell under 35. Kovač asked for one thing and did not get it.' } },
+  k_power: { who: 'kovac', round: 1, by: 8, get text() { return `Have 50 reserve power banked at the end of span ${sp(8)}.`; }, check: byEnd(8, s => s.energy >= 50),
     memo: ['banked the reserve he asked for', 'did not bank the reserve he asked for'],
-    kept: { line: `Fifty banked by span ${sp(8)}, as Kovač asked. “Margin,” he says, as if it were a prayer.` }, broken: { line: `The reserve is short of the 50 Kovač asked for by span ${sp(8)}.` } },
-  a_racks: { who: 'adeyemi', round: 1, by: 8, text: `Bring the Racks to level 3 by span ${sp(8)}.`, check: s => s.sites.racks.lvl >= 3 ? 'kept' : null,
+    kept: { get line() { return `Fifty banked by span ${sp(8)}, as Kovač asked. “Margin,” he says, as if it were a prayer.`; } }, broken: { get line() { return `The reserve is short of the 50 Kovač asked for by span ${sp(8)}.`; } } },
+  a_racks: { who: 'adeyemi', round: 1, by: 8, get text() { return `Bring the Racks to level 3 by span ${sp(8)}.`; }, check: s => s.sites.racks.lvl >= 3 ? 'kept' : null,
     memo: ['built the third tier she asked for', 'never built the third tier she asked for'],
-    kept: { line: 'The third tier is planted. Dr. Adeyemi sent you the first leaf from it, pressed in a manifest page.' }, broken: { line: `Span ${sp(8)} has passed and the Racks are no bigger. Dr. Adeyemi has stopped asking.` } },
-  a_integ: { who: 'adeyemi', round: 1, by: 6, text: `Get the Racks to 90% integrity by span ${sp(6)}.`, check: s => s.sites.racks.integ >= 90 ? 'kept' : null,
+    kept: { line: 'The third tier is planted. Dr. Adeyemi sent you the first leaf from it, pressed in a manifest page.' }, broken: { get line() { return `Span ${sp(8)} has passed and the Racks are no bigger. Dr. Adeyemi has stopped asking.`; } } },
+  a_integ: { who: 'adeyemi', round: 1, by: 6, get text() { return `Get the Racks to 90% integrity by span ${sp(6)}.`; }, check: s => s.sites.racks.integ >= 90 ? 'kept' : null,
     memo: ['overhauled the Racks when she asked', 'left the Racks to rot'],
-    kept: { line: 'The Racks are tight and humming. Dr. Adeyemi says the lettuce can tell.' }, broken: { line: `The Racks are still leaking at every joint. Dr. Adeyemi asked for an overhaul by span ${sp(6)}.` } },
-  r_hearth: { who: 'reyes', round: 1, by: 7, text: `Get the Hearth to 90% integrity by span ${sp(7)}.`, check: s => s.sites.hearth.integ >= 90 ? 'kept' : null,
+    kept: { line: 'The Racks are tight and humming. Dr. Adeyemi says the lettuce can tell.' }, broken: { get line() { return `The Racks are still leaking at every joint. Dr. Adeyemi asked for an overhaul by span ${sp(6)}.`; } } },
+  r_hearth: { who: 'reyes', round: 1, by: 7, get text() { return `Get the Hearth to 90% integrity by span ${sp(7)}.`; }, check: s => s.sites.hearth.integ >= 90 ? 'kept' : null,
     memo: ['gave the Hearth the service he asked for', 'let the Hearth run ragged'],
-    kept: { line: 'The Hearth is above ninety. Reyes has stopped sleeping in the control room.' }, broken: { line: `The Hearth never reached ninety. Reyes asked by span ${sp(7)} and has drawn his own conclusions.` } },
-  r_cells: { who: 'reyes', round: 1, by: 8, text: `Build storage cells at the Hearth by span ${sp(8)}.`, check: s => s.counts.cells >= 1 ? 'kept' : null,
+    kept: { line: 'The Hearth is above ninety. Reyes has stopped sleeping in the control room.' }, broken: { get line() { return `The Hearth never reached ninety. Reyes asked by span ${sp(7)} and has drawn his own conclusions.`; } } },
+  r_cells: { who: 'reyes', round: 1, by: 8, get text() { return `Build storage cells at the Hearth by span ${sp(8)}.`; }, check: s => s.counts.cells >= 1 ? 'kept' : null,
     memo: ['built the storage cells he asked for', 'never built the cells he asked for'],
-    kept: { line: 'The storage cells are in. “Somewhere to put a good day,” Reyes says.' }, broken: { line: `No storage cells by span ${sp(8)}. Reyes notes that power you cannot bank is power you never had.` } },
-  m_wake: { who: 'moreau', round: 1, by: 8, text: `Wake a cohort of sleepers by span ${sp(8)}.`, check: s => s.counts.woke >= 1 ? 'kept' : null,
+    kept: { line: 'The storage cells are in. “Somewhere to put a good day,” Reyes says.' }, broken: { get line() { return `No storage cells by span ${sp(8)}. Reyes notes that power you cannot bank is power you never had.`; } } },
+  m_wake: { who: 'moreau', round: 1, by: 8, get text() { return `Wake a cohort of sleepers by span ${sp(8)}.`; }, check: s => s.counts.woke >= 1 ? 'kept' : null,
     memo: ['woke sleepers when she asked', 'left every sleeper frozen'],
-    kept: { line: 'Families are eating together who have not in two years. Moreau makes sure everyone knows whose order it was.' }, broken: { line: `Span ${sp(8)}, and not one pod opened. Moreau has a list of the families who asked.` } },
-  m_floor: { who: 'moreau', round: 1, by: 8, text: `Open the floor of the Commons twice by span ${sp(8)}.`, check: s => s.counts.assembly >= 2 ? 'kept' : null,
+    kept: { line: 'Families are eating together who have not in two years. Moreau makes sure everyone knows whose order it was.' }, broken: { get line() { return `Span ${sp(8)}, and not one pod opened. Moreau has a list of the families who asked.`; } } },
+  m_floor: { who: 'moreau', round: 1, by: 8, get text() { return `Open the floor of the Commons twice by span ${sp(8)}.`; }, check: s => s.counts.assembly >= 2 ? 'kept' : null,
     memo: ['opened the floor as she asked', 'kept the floor of the Commons closed'],
-    kept: { line: 'Two open floors. Moreau says the Commons has stopped calling your office “upstairs.”' }, broken: { line: `Moreau asked for two open floors by span ${sp(8)}. The Commons counted.` } },
-  b_salvage: { who: 'bao', round: 1, by: 8, text: `Send three salvage crews by span ${sp(8)}.`, check: s => s.counts.salvage >= 3 ? 'kept' : null,
+    kept: { line: 'Two open floors. Moreau says the Commons has stopped calling your office “upstairs.”' }, broken: { get line() { return `Moreau asked for two open floors by span ${sp(8)}. The Commons counted.`; } } },
+  b_salvage: { who: 'bao', round: 1, by: 8, get text() { return `Send three salvage crews by span ${sp(8)}.`; }, check: s => s.counts.salvage >= 3 ? 'kept' : null,
     memo: ['kept the salvage crews working', 'let the salvage field sit'],
-    kept: { line: 'Three crews out and back. Bao’s ledger has not looked this healthy since landfall.' }, broken: { line: `Bao wanted three salvage crews by span ${sp(8)}. An idle field, he says, is a theft from everyone.` } },
-  b_trade: { who: 'bao', round: 1, by: 8, text: `Trade through the Tally House twice by span ${sp(8)}.`, check: s => s.counts.trade >= 2 ? 'kept' : null,
+    kept: { line: 'Three crews out and back. Bao’s ledger has not looked this healthy since landfall.' }, broken: { get line() { return `Bao wanted three salvage crews by span ${sp(8)}. An idle field, he says, is a theft from everyone.`; } } },
+  b_trade: { who: 'bao', round: 1, by: 8, get text() { return `Trade through the Tally House twice by span ${sp(8)}.`; }, check: s => s.counts.trade >= 2 ? 'kept' : null,
     memo: ['did business at the Tally House', 'never did business at the Tally House'],
     kept: { line: 'Two trades through the Tally House. Bao considers you a customer now, which is his highest category.' }, broken: { line: 'You never traded at the Tally House. Bao takes it personally, in his impersonal way.' } },
-  h_ice: { who: 'hadley', round: 1, by: 7, text: `Shore the Ice Works to 90% by span ${sp(7)}.`, check: s => s.sites.ice.integ >= 90 ? 'kept' : null,
+  h_ice: { who: 'hadley', round: 1, by: 7, get text() { return `Shore the Ice Works to 90% by span ${sp(7)}.`; }, check: s => s.sites.ice.integ >= 90 ? 'kept' : null,
     memo: ['shored up the Ice Works', 'left the Ice Works to slump'],
-    kept: { line: 'The cut is propped and the haul road relaid. Hadley’s people came off shift with all their fingers.' }, broken: { line: `The Ice Works was never shored. Hadley asked by span ${sp(7)}.` } },
-  h_water: { who: 'hadley', round: 1, by: 9, text: `Keep the Ice Works above 50% through span ${sp(9)}.`, check: s => s.sites.ice.integ < 50 ? 'broken' : null, late: 'kept',
+    kept: { line: 'The cut is propped and the haul road relaid. Hadley’s people came off shift with all their fingers.' }, broken: { get line() { return `The Ice Works was never shored. Hadley asked by span ${sp(7)}.`; } } },
+  h_water: { who: 'hadley', round: 1, by: 9, get text() { return `Keep the Ice Works above 50% through span ${sp(9)}.`; }, check: s => s.sites.ice.integ < 50 ? 'broken' : null, late: 'kept',
     memo: ['kept the water running', 'let the water run short'],
     kept: { line: 'The water never ran short. Hadley says that is the whole job, and most people fail it.' }, broken: { line: 'The Ice Works fell under half. Hadley warned you what the cut does when it is neglected.' } },
-  p_sleepers: { who: 'patience', round: 1, by: 10, text: `Lose no sleeper before the end of span ${sp(10)}.`, check: s => s.lostSleepers > 0 ? 'broken' : null, late: 'kept',
-    memo: ['lost no sleeper in the first ten spans', 'lost sleepers in the vaults'],
-    kept: { line: `“One hundred percent vault survival to span ${sp(10)},” Patience reports. “I have not been able to say that before.”` }, broken: { line: 'Sleepers have died in the vaults. Patience recites each pod number once, and stops.' } },
-  p_reserve: { who: 'patience', round: 1, by: 9, text: `Keep reserve power above 20 through span ${sp(9)}.`, check: s => s.energy < 20 ? 'broken' : null, late: 'kept',
+  p_sleepers: { who: 'patience', round: 1, by: 10, get text() { return `Lose no sleeper before the end of span ${sp(10)}.`; }, check: s => s.lostSleepers > 0 ? 'broken' : null, late: 'kept',
+    get memo() { return [`lost no sleeper in the first ${numW(sp(10))} spans`, 'lost sleepers in the vaults']; },
+    kept: { get line() { return `“One hundred percent vault survival to span ${sp(10)},” Patience reports. “I have not been able to say that before.”`; } }, broken: { line: 'Sleepers have died in the vaults. Patience recites each pod number once, and stops.' } },
+  p_reserve: { who: 'patience', round: 1, by: 9, get text() { return `Keep reserve power above 20 through span ${sp(9)}.`; }, check: s => s.energy < 20 ? 'broken' : null, late: 'kept',
     memo: ['kept the reserve above the vault margin', 'ran the reserve under the vault margin'],
     kept: { line: 'The reserve never dropped under the vault margin. Patience calls this “restful.”' }, broken: { line: 'The reserve fell under 20. Patience spent the span with one hand on the vault breakers.' } },
 
-  k2_stores: { who: 'kovac', round: 2, by: 16, text: `Enter the Dimming with 60 food in store (end of span ${sp(16)}).`, check: byEnd(16, s => s.food >= 60),
+  k2_stores: { who: 'kovac', round: 2, by: 16, get text() { return `Enter the Dimming with 60 food in store (end of span ${sp(16)}).`; }, check: byEnd(16, s => s.food >= 60),
     memo: ['laid in stores for the dark', 'went into the dark with thin stores'],
     kept: { line: 'Sixty in store with the dark coming. Kovač checks the count himself and nods.' }, broken: { line: 'The stores are under the 60 Kovač asked for, and the dark is here.' } },
-  a2_feed: { who: 'adeyemi', round: 2, by: 16, text: `Grow as much as the colony eats, on a full ration, by span ${sp(16)}.`, check: s => (s.policy.ration === 'standard' || s.policy.ration === 'generous') && econ(s).foodNet >= 0 ? 'kept' : null,
+  a2_feed: { who: 'adeyemi', round: 2, by: 16, get text() { return `Grow as much as the colony eats, on a full ration, by span ${sp(16)}.`; }, check: s => (s.policy.ration === 'standard' || s.policy.ration === 'generous') && econ(s).foodNet >= 0 ? 'kept' : null,
     memo: ['made the colony feed itself', 'never closed the food gap'],
-    kept: { line: 'The colony grows what it eats. Dr. Adeyemi cried a little, and then denied it.' }, broken: { line: `The colony still eats more than it grows on a full plate. Dr. Adeyemi asked for this by span ${sp(16)}.` } },
-  r2_bank: { who: 'reyes', round: 2, by: 16, text: `Enter the Dimming with 80 reserve power (end of span ${sp(16)}).`, check: byEnd(16, s => s.energy >= 80),
+    kept: { line: 'The colony grows what it eats. Dr. Adeyemi cried a little, and then denied it.' }, broken: { get line() { return `The colony still eats more than it grows on a full plate. Dr. Adeyemi asked for this by span ${sp(16)}.`; } } },
+  r2_bank: { who: 'reyes', round: 2, by: 16, get text() { return `Enter the Dimming with 80 reserve power (end of span ${sp(16)}).`; }, check: byEnd(16, s => s.energy >= 80),
     memo: ['banked power for the dark', 'went into the dark under-banked'],
     kept: { line: 'Eighty banked. Reyes pats the bus bar the way other people pat a horse.' }, broken: { line: 'The reserve is short of the 80 Reyes asked for, and the mirrors are dead.' } },
-  m2_vote: { who: 'moreau', round: 2, by: 16, text: `Seat an assembly, or put the vote in writing, by span ${sp(16)}.`, check: s => (s.flags.assembly || s.flags.election === 'called' || s.flags.pledged) ? 'kept' : null,
+  m2_vote: { who: 'moreau', round: 2, by: 16, get text() { return `Seat an assembly, or put the vote in writing, by span ${sp(16)}.`; }, check: s => (s.flags.assembly || s.flags.election === 'called' || s.flags.pledged) ? 'kept' : null,
     memo: ['gave the Commons its vote', 'kept the vote from the Commons'],
     kept: { line: 'The vote is real. Moreau says the Commons will follow you into the dark for that.' }, broken: { line: 'No assembly and nothing in writing. Moreau will carry that into the dark with her.' } },
-  b2_parts: { who: 'bao', round: 2, by: 16, when: s => s.flags.bao !== 'arrested', text: `Hold 40 parts in reserve at the end of span ${sp(16)}.`, check: byEnd(16, s => s.parts >= 40),
+  b2_parts: { who: 'bao', round: 2, by: 16, when: s => s.flags.bao !== 'arrested', get text() { return `Hold 40 parts in reserve at the end of span ${sp(16)}.`; }, check: byEnd(16, s => s.parts >= 40),
     memo: ['kept a reserve of parts', 'spent the parts reserve to nothing'],
     kept: { line: 'Forty parts on the shelf. Bao approves of anyone who keeps something back.' }, broken: { line: 'The parts shelf is thin. Bao asked for 40 in hand before the dark.' } },
-  h2_hollows: { who: 'hadley', round: 2, by: 14, when: s => s.sites.hollows.known && s.flags.hollows !== 'declined', text: `Fit out the Hollows to stage 2 by span ${sp(14)}, before the colony chooses how to meet the dark.`, check: s => s.sites.hollows.stage >= 2 ? 'kept' : null,
+  h2_hollows: { who: 'hadley', round: 2, by: 14, when: s => s.sites.hollows.known && s.flags.hollows !== 'declined', get text() { return `Fit out the Hollows to stage 2 by span ${sp(14)}, before the colony chooses how to meet the dark.`; }, check: s => s.sites.hollows.stage >= 2 ? 'kept' : null,
     memo: ['made the Hollows fit to shelter people', 'left the Hollows a bare cave'],
     kept: { line: 'The Hollows can take the colony. Hadley walked the galleries twice to be sure.' }, broken: { line: 'The Hollows are not ready, and the light is nearly gone. Hadley says nothing at all.' } },
-  h2_winter: { who: 'hadley', round: 2, by: 16, when: s => !(s.sites.hollows.known && s.flags.hollows !== 'declined'), text: `Seal and lag the dormitories by span ${sp(16)}.`, check: s => s.flags.winterized ? 'kept' : null,
+  h2_winter: { who: 'hadley', round: 2, by: 16, when: s => !(s.sites.hollows.known && s.flags.hollows !== 'declined'), get text() { return `Seal and lag the dormitories by span ${sp(16)}.`; }, check: s => s.flags.winterized ? 'kept' : null,
     memo: ['sealed the Keel against the cold', 'left the Keel drafty'],
-    kept: { line: 'The Keel is sealed. Hadley held a candle to every seam and it did not flicker.' }, broken: { line: `The dormitories were never sealed. Hadley asked by span ${sp(16)}.` } },
+    kept: { line: 'The Keel is sealed. Hadley held a candle to every seam and it did not flicker.' }, broken: { get line() { return `The dormitories were never sealed. Hadley asked by span ${sp(16)}.`; } } },
   p2_sleepers: { who: 'patience', round: 2, by: 16, text: 'Lose no more than ten sleepers before the Dimming.', check: s => s.lostSleepers > 10 ? 'broken' : null, late: 'kept',
     memo: ['brought the vaults to the Dimming nearly whole', 'lost too many sleepers before the Dimming'],
     kept: { line: 'The vaults reach the Dimming nearly whole. “Thank you, Governor,” Patience says. It has not said that before.' }, broken: { line: 'More than ten sleepers are gone. Patience has stopped offering projections unless asked.' } },
 
-  promise_food: { who: 'moreau', promise: true, by: 6, text: `You promised the full ration would hold through span ${sp(6)}.`, check: s => (s.policy.ration === 'lean' || s.policy.ration === 'tiered') ? 'broken' : null, late: 'kept',
+  promise_food: { who: 'moreau', promise: true, by: 6, get text() { return `You promised the full ration would hold through span ${sp(6)}.`; }, check: s => (s.policy.ration === 'lean' || s.policy.ration === 'tiered') ? 'broken' : null, late: 'kept',
     memo: ['kept your promise on the ration', 'broke your promise on the ration'],
-    kept: { trust: 6, morale: 5, also: { adeyemi: 5 }, line: 'Six spans on a full plate, as you promised. People have started to believe the things you say.' },
+    kept: { trust: 6, morale: 5, also: { adeyemi: 5 }, get line() { return `${NumW(sp(6))} spans on a full plate, as you promised. People have started to believe the things you say.`; } },
     broken: { trust: -8, morale: -7, line: 'You promised the ration would hold, and it did not. The Keel remembers promises.' } },
-  promise_wake: { who: 'moreau', promise: true, by: 10, text: `You promised the families a waking by span ${sp(10)}.`, check: s => s.counts.woke >= 1 ? 'kept' : null,
+  promise_wake: { who: 'moreau', promise: true, by: 10, get text() { return `You promised the families a waking by span ${sp(10)}.`; }, check: s => s.counts.woke >= 1 ? 'kept' : null,
     memo: ['kept your promise to the families', 'broke your promise to the families'],
     kept: { trust: 8, morale: 4, line: 'You promised the families a waking and you kept it. The petition is pinned up in the Commons with a line through it.' },
-    broken: { trust: -10, morale: -6, line: `Span ${sp(10)} has passed. The families you promised are still waiting at the vault door.` } }
+    broken: { trust: -10, morale: -6, get line() { return `Span ${sp(10)} has passed. The families you promised are still waiting at the vault door.`; } } }
 });
 
 function firstReport() {
@@ -1755,7 +1768,7 @@ Object.assign(EVENTS, {
         label: 'Tell them everything: the stores, the odds, the Dimming.', note: 'It will frighten them. They will also be able to prepare.',
         fx: { morale: -6 }, tags: { candor: 2 }, log: 'told the colony the whole truth about the Dimming',
         run: () => { flag('dimming', 'public'); later(3, { ev: 'prep_council', label: 'The colony is organizing for the Dimming' }); },
-        out: `The silence after the word *Dimming* lasts a long time. Then a rack tech in the third row says, “${NumW(DIM_START - 1)} spans. All right. That’s ${numW(DIM_START - 1)} spans we didn’t know we had,” and something in the room that was about to break decides to bend instead. It is not hope. It is closer to work.`
+        get out() { return `The silence after the word *Dimming* lasts a long time. Then a rack tech in the third row says, “${NumW(DIM_START - 1)} spans. All right. That’s ${numW(DIM_START - 1)} spans we didn’t know we had,” and something in the room that was about to break decides to bend instead. It is not hope. It is closer to work.`; }
       },
       {
         label: 'Promise them a way through. Keep the Dimming sealed for now.', note: 'They will sleep tonight.', risk: 'Secrets leak',
@@ -1796,8 +1809,8 @@ Object.assign(EVENTS, {
         out: `You eat the first light plate in the Commons, at the long table, where everyone can count what is on it. It is not much of a gesture. It is noticed anyway. Kovač posts the new ration before the shift bell.`
       },
       {
-        label: 'Hold the full ration, and promise it will stand.', note: `A public promise through span ${sp(6)}. The stores keep falling until you grow more.`,
-        tags: { mercy: 1, growers: 1 }, log: `promised the full ration would hold through span ${sp(6)}`,
+        label: 'Hold the full ration, and promise it will stand.', get note() { return `A public promise through span ${sp(6)}. The stores keep falling until you grow more.`; },
+        tags: { mercy: 1, growers: 1 }, get log() { return `promised the full ration would hold through span ${sp(6)}`; },
         run: () => addGoal('promise_food'),
         out: () => `“The ration holds,” you tell the Commons. “Through span ${numW(sp(6))}, on my word. By then we will be growing more.” Dr. Adeyemi finds you afterward with a parts list already written out. Kovač says only, “Then you had better build fast.”`
       },
@@ -1937,10 +1950,10 @@ Object.assign(EVENTS, {
         out: `Twenty-four pods cycle open. You are there for it, because someone should be. A woman named on line nine of the petition catches her daughter as the girl’s knees fold, and neither of them makes any sound at all.`
       },
       {
-        label: `Promise a waking by span ${sp(10)}, once the Racks can feed them.`, note: 'A public promise. They will hold you to it.',
-        tags: { consent: 1 }, trust: { moreau: 2 }, log: `promised the families a waking by span ${sp(10)}`,
+        get label() { return `Promise a waking by span ${sp(10)}, once the Racks can feed them.`; }, note: 'A public promise. They will hold you to it.',
+        tags: { consent: 1 }, trust: { moreau: 2 }, get log() { return `promised the families a waking by span ${sp(10)}`; },
         run: () => addGoal('promise_wake'),
-        out: `“Span ten,” Moreau repeats. She writes it on the petition itself, above the signatures, and has you initial it. “I’ll pin this up in the Commons. So we both remember.”`
+        get out() { return `“Span ${numW(sp(10))},” Moreau repeats. She writes it on the petition itself, above the signatures, and has you initial it. “I’ll pin this up in the Commons. So we both remember.”`; }
       },
       {
         label: '“They are safer asleep than we are awake.”', note: 'No wakings. The vaults stay sealed.',
@@ -2094,7 +2107,7 @@ Object.assign(EVENTS, {
   },
 
   prep_council: {
-    kind: 'story', title: 'Sixteen Spans', site: 'keel', who: 'moreau', gate: s => s.flags.dimming === 'public',
+    kind: 'story', title: () => NumW(DIM_START - 1) + ' Spans', site: 'keel', who: 'moreau', gate: s => s.flags.dimming === 'public',
     text: () => [
       `Telling them cost you. This is what it bought. Without anyone ordering it, the Commons has drawn up a list of everything the colony will need when the light goes, and argued it down to three things it can actually do.`,
       `Moreau reads them out to you. She has volunteers for all three, and hands enough for one.`
@@ -2400,7 +2413,7 @@ Object.assign(EVENTS, {
         out: `Kovač hears it at the back of the room, and you watch him decide, in real time, whether to object. He doesn’t. “The Watch will answer to the assembly,” he says. “It will be slower.” He is right, and it is.`
       },
       {
-        when: s => !s.scene.won, label: 'Offer to serve as the assembly’s executive until first light.', note: 'Their decision now.', logic: s => `Works if ${atLeast('council trust', avgTrust(s), 50)}, or ${atLeast('Moreau’s trust', s.chars.moreau.trust, 55)}: you serve the assembly until first light. Otherwise they vote you out, and your term ends here.`,
+        when: s => !s.scene.won, label: 'Offer to serve as the assembly’s executive until first light.', note: 'Their decision now.', logic: s => `Works if ${atLeast('council trust', avgTrust, 50)}, or ${atLeast('Moreau’s trust', x => x.chars.moreau.trust, 55)}: you serve the assembly until first light. Otherwise they vote you out, and your term ends here.`,
         tags: { consent: 2 }, log: 'lost the vote and offered to serve the assembly until first light',
         run: s => { s.tmp.ok = avgTrust() >= 50 || s.chars.moreau.trust >= 55; flag('election', 'held'); if (s.tmp.ok) flag('assembly'); else S.ending = 'transfer'; },
         out: s => s.tmp.ok
@@ -2884,7 +2897,7 @@ Object.assign(EVENTS, {
         out: `It takes eleven minutes. Most of them go limp and are carried. Some do not go limp. When it is over there is blood on the floor of the Commons, in front of the Plate, and the names that will be added to it were not killed by Hesper.`
       },
       {
-        label: 'Sit down on the floor with them.', logic: s => `Works if ${atLeast('morale', s.morale, 30)}, or if you have a record of telling the colony the truth (${s.axes.candor >= 2 ? 'you have' : 'you have not'}): morale +4. Otherwise the sit-down drags on: morale −3, and the Racks run at 60% for a span.`, tags: { consent: 1, mercy: 1 }, trust: { moreau: 4, kovac: -4 }, log: 'sat down with the strikers in the Commons',
+        label: 'Sit down on the floor with them.', logic: s => `Works if ${atLeast('morale', x => x.morale, 30)}, or if you have a record of telling the colony the truth (${s.axes.candor >= 2 ? 'you have' : 'you have not'}): morale +4. Otherwise the sit-down drags on: morale −3, and the Racks run at 60% for a span.`, tags: { consent: 1, mercy: 1 }, trust: { moreau: 4, kovac: -4 }, log: 'sat down with the strikers in the Commons',
         run: s => { s.tmp.ok = s.morale >= 30 || s.axes.candor >= 2; if (s.tmp.ok) gain('morale', 4); else { gain('morale', -3); mod({ id: 'sitdown', label: 'The sit-down drags on', k: 'racks', mul: 0.6, for: 1 }); } },
         out: s => s.tmp.ok
           ? `You sit, in the third row, between an ice cutter and a woman with a baby. Nobody knows what to do with that, Moreau included. So they talk. It goes on for six hours and settles nothing on paper. But at the end of it they get up and go back to the pumps, and several of them nod to you as they pass.`
@@ -2913,7 +2926,7 @@ Object.assign(EVENTS, {
         out: `You sign. Kovač reads your signature as if checking it for forgery. “Thank you, Governor,” he says, and for the first time he sounds tired instead of hard. By the next bell there are constables on the Racks, the Stores and the lock. Everything runs. Nothing is said.`
       },
       {
-        label: 'Refuse, and face him down.', logic: s => `Works if ${atLeast('morale', s.morale, 40)}, ${atLeast('Moreau’s trust', s.chars.moreau.trust, 55)}, or an assembly is sitting (${s.flags.assembly ? 'one is' : 'none is'}): Kovač stands down, and morale +3. Otherwise the Watch takes the Keel, and your term ends here.`, risk: 'It depends on who will stand with you', tags: { consent: 2 }, log: 'refused the Watch emergency powers',
+        label: 'Refuse, and face him down.', logic: s => `Works if ${atLeast('morale', x => x.morale, 40)}, ${atLeast('Moreau’s trust', x => x.chars.moreau.trust, 55)}, or an assembly is sitting (${s.flags.assembly ? 'one is' : 'none is'}): Kovač stands down, and morale +3. Otherwise the Watch takes the Keel, and your term ends here.`, risk: 'It depends on who will stand with you', tags: { consent: 2 }, log: 'refused the Watch emergency powers',
         run: s => {
           s.tmp.ok = s.morale >= 40 || s.chars.moreau.trust >= 55 || !!s.flags.assembly;
           if (s.tmp.ok) { infl('kovac', -18); gain('morale', 3); trust('kovac', 8, 'faced him down and did not break'); } else S.ending = 'coup';
@@ -2923,12 +2936,12 @@ Object.assign(EVENTS, {
           : `“No,” you say. Kovač nods, as if he had expected it, and opens the door. The corridor is empty except for his constables. Nobody has come to stand with you. “Then I relieve you,” he says, “under the article of the charter that covers incapacity. I am sorry. I did ask.”`
       },
       {
-        label: `Offer him the Dimming: full authority for those ${numW(DIM_END - DIM_START + 1)} spans only.`, tags: { decree: 2, watch: 1 }, trust: { kovac: 8, moreau: -4 }, infl: { kovac: 6 }, log: 'gave the Watch emergency powers for the Dimming only',
+        get label() { return `Offer him the Dimming: full authority for those ${numW(DIM_END - DIM_START + 1)} spans only.`; }, tags: { decree: 2, watch: 1 }, trust: { kovac: 8, moreau: -4 }, infl: { kovac: 6 }, log: 'gave the Watch emergency powers for the Dimming only',
         run: () => flag('martial_dim'),
         out: `Kovač reads the amended order twice. “A term,” he says. “With an end written on it.” He looks, briefly, almost grateful. “I have wanted an end written on it for four hundred days.” He signs beneath your name.`
       },
       {
-        label: 'Call the council into the room, now, and let him make his case to all of them.', logic: s => `Works if ${atLeast('council trust', avgTrust(s), 45)}: the council votes him down, and the Watch answers to it. Otherwise the council gives Kovač full authority for the Dimming.`, risk: 'They may side with him',
+        label: 'Call the council into the room, now, and let him make his case to all of them.', logic: s => `Works if ${atLeast('council trust', avgTrust, 45)}: the council votes him down, and the Watch answers to it. Otherwise the council gives Kovač full authority for the Dimming.`, risk: 'They may side with him',
         tags: { consent: 2, candor: 1 }, log: 'made Kovač argue for emergency powers before the whole council',
         run: s => { s.tmp.ok = avgTrust() >= 45; if (s.tmp.ok) { infl('kovac', -12); trust('kovac', 4, 'made him argue his case before the council'); } else { flag('martial_dim'); infl('kovac', 6); } },
         out: s => s.tmp.ok
@@ -2962,7 +2975,7 @@ Object.assign(EVENTS, {
           : `The constables hold the lock, and after a long, bad hour the outriders stand down and unload their sledges. Hadley does not look at you. From that span on, no survey report reaches your desk that tells you anything you did not already know.`
       },
       {
-        label: 'Walk out onto the shelf with them, and ask them to stay.', logic: s => `Works if ${atLeast('morale', s.morale, 45)}: they stay. Otherwise forty leave anyway, with 6 food.`, tags: { candor: 1 }, log: 'walked onto the shelf to ask Hadley’s people to stay',
+        label: 'Walk out onto the shelf with them, and ask them to stay.', logic: s => `Works if ${atLeast('morale', x => x.morale, 45)}: they stay. Otherwise forty leave anyway, with 6 food.`, tags: { candor: 1 }, log: 'walked onto the shelf to ask Hadley’s people to stay',
         run: s => {
           s.tmp.ok = s.morale >= 45;
           if (s.tmp.ok) { trust('hadley', 14, 'walked out onto the shelf to ask him to stay'); if (s.flags.hollows !== 'refuge') flag('hollows', 'refuge'); }
@@ -3097,7 +3110,7 @@ Object.assign(EVENTS, {
         out: `“Off the books,” Reyes says. “I can do off the books.” By the end of the span there is a surveyor’s stake on Signal Ridge and a pile of scrap under a tarpaulin that Bao insists he has never seen. Reyes has started whistling, which nobody has heard him do before.`
       },
       {
-        label: 'Put it to the Commons. If they want a door, they build it.', logic: s => `Works if ${atLeast('morale', s.morale, 40)}, or if your term has leaned toward leaving over putting down roots (${s.axes.horizon <= 0 ? 'it has' : 'it has not'}): the Commons votes for the Spire, and it unlocks at Signal Ridge. Otherwise there is no Spire.`,
+        label: 'Put it to the Commons. If they want a door, they build it.', logic: s => `Works if ${atLeast('morale', x => x.morale, 40)}, or if your term has leaned toward leaving over putting down roots (${s.axes.horizon <= 0 ? 'it has' : 'it has not'}): the Commons votes for the Spire, and it unlocks at Signal Ridge. Otherwise there is no Spire.`,
         tags: { consent: 2 }, log: 'put Reyes’s Spire to the Commons',
         run: s => { s.tmp.ok = s.morale >= 40 || s.axes.horizon <= 0; if (s.tmp.ok) { flag('spire', 'committed'); s.flags.hope = s.turn; later(Math.max(1, sp(16) - s.turn), { h: 'windowCloses', hidden: true, label: 'The hail window' }); } },
         out: s => s.tmp.ok
@@ -3397,7 +3410,7 @@ Object.assign(EVENTS, {
         out: `You add the line in your own hand, under hers, and sign below it. Moreau reads it twice. “You know you might lose,” she says. “That is the point of it,” you say. She laughs, short and surprised, and pins it to the Plate herself.`
       },
       {
-        label: 'Take it to the council. Sign it only if they back it.', logic: s => `Works if ${atLeast('council trust', avgTrust(s), 50)}: the council signs it, and morale +3. Otherwise they hand it back unsigned: morale −2.`, trust: { kovac: 4, moreau: -4 }, why: { kovac: 'the council, not the crowd, should decide what the Governor signs', moreau: 'the Commons asked you for a signature, not for a vote on whether to give one' },
+        label: 'Take it to the council. Sign it only if they back it.', logic: s => `Works if ${atLeast('council trust', avgTrust, 50)}: the council signs it, and morale +3. Otherwise they hand it back unsigned: morale −2.`, trust: { kovac: 4, moreau: -4 }, why: { kovac: 'the council, not the crowd, should decide what the Governor signs', moreau: 'the Commons asked you for a signature, not for a vote on whether to give one' },
         tags: { consent: 1, decree: 1 }, log: 'put the charter amendment to the council',
         run: s => { s.tmp.ok = avgTrust() >= 50; if (s.tmp.ok) { flag('pledged'); flag('assembly_due'); gain('morale', 3); } else gain('morale', -2); },
         out: s => s.tmp.ok
@@ -3835,7 +3848,7 @@ Object.assign(EVENTS, {
         out: `“A staged waking,” Patience says. “Yes. I can make that safe.” The first pods open within the shift, and the vault fills with the sound of children demanding breakfast. The rest sleep on, under a date chalked on the vault door that everyone means to keep.`
       },
       {
-        when: s => s.flags.doctrine === 'sleep', label: '“The waking colony decides. They kept the vaults; they have earned the vote.”', logic: s => `Works if ${atLeast('morale', s.morale, 35)}: they vote to wake everyone. Otherwise they vote to keep the vaults sealed.`, tags: { consent: 1 }, log: 'let the waking colony decide whether to end the Long Sleep',
+        when: s => s.flags.doctrine === 'sleep', label: '“The waking colony decides. They kept the vaults; they have earned the vote.”', logic: s => `Works if ${atLeast('morale', x => x.morale, 35)}: they vote to wake everyone. Otherwise they vote to keep the vaults sealed.`, tags: { consent: 1 }, log: 'let the waking colony decide whether to end the Long Sleep',
         run: s => { s.tmp.ok = s.morale >= 35; flag(s.tmp.ok ? 'sleep_ended' : 'long_sleep'); },
         out: s => s.tmp.ok
           ? `They vote at the vault doors, by lamplight, with the sun coming up behind them. Wake them, all of them, by a margin nobody bothers to count. Patience begins the cycle before the last hand is down.`
@@ -4079,7 +4092,7 @@ Object.assign(EVENTS, {
         out: () => `Dr. Adeyemi puts ${npc('thief').first} on the night shift and works him until he falls asleep standing up. He is good, it turns out. By the end of the span he is the one catching everyone else’s mistakes, and his mother’s cough has turned the corner.`
       },
       {
-        label: 'Let his own dormitory decide what he owes.', logic: s => `Works if ${atLeast('morale', s.morale, 35)}: the dormitory settles it. Otherwise it ends in a scuffle and the Watch: morale −2.`,
+        label: 'Let his own dormitory decide what he owes.', logic: s => `Works if ${atLeast('morale', x => x.morale, 35)}: the dormitory settles it. Otherwise it ends in a scuffle and the Watch: morale −2.`,
         tags: { consent: 1, commons: 1 }, trust: { moreau: 2 }, log: 'let a ration thief’s dormitory decide his sentence',
         run: s => { s.tmp.ok = s.morale >= 35; if (!s.tmp.ok) gain('morale', -2); },
         out: s => s.tmp.ok
@@ -4607,7 +4620,7 @@ Object.assign(EVENTS, {
         out: `Dr. Adeyemi takes the half without arguing, which tells you how badly she needed it. The youngest lines climb. The older ones hold. She keeps both charts on her bench, side by side, where you will see them when you come by.`
       },
       {
-        label: 'Publish the chart. Let the colony decide what to give.', logic: s => `Works if ${atLeast('morale', s.morale, 35)}: the colony gives 6 food, and morale +4. Otherwise nobody can spare any: morale −2.`,
+        label: 'Publish the chart. Let the colony decide what to give.', logic: s => `Works if ${atLeast('morale', x => x.morale, 35)}: the colony gives 6 food, and morale +4. Otherwise nobody can spare any: morale −2.`,
         tags: { candor: 2, consent: 1 }, trust: { adeyemi: 2 }, log: 'published the children’s growth charts to the colony',
         run: s => { s.tmp.ok = s.morale >= 35; if (s.tmp.ok) { gain('food', -6); gain('morale', 4); } else gain('morale', -2); },
         out: s => s.tmp.ok
@@ -4648,7 +4661,7 @@ Object.assign(EVENTS, {
         out: `Four constables stand at the Tally House doors instead of two, in plain sight. Nothing happens. The group in the east dormitory, presumably, can count.`
       },
       {
-        label: 'Walk into the east dormitory yourself, unannounced.', logic: s => `Works if ${atLeast('morale', s.morale, 30)}, or ${atLeast('council trust', avgTrust(s), 48)}: they hear you out, and morale +2. Otherwise the Tally House is robbed of 8 food: morale −2.`, risk: 'They may not listen',
+        label: 'Walk into the east dormitory yourself, unannounced.', logic: s => `Works if ${atLeast('morale', x => x.morale, 30)}, or ${atLeast('council trust', avgTrust, 48)}: they hear you out, and morale +2. Otherwise the Tally House is robbed of 8 food: morale −2.`, risk: 'They may not listen',
         tags: { candor: 1, mercy: 1 }, log: 'went alone to face the group planning to raid the stores',
         run: s => { s.tmp.ok = s.morale >= 30 || avgTrust() >= 48; if (s.tmp.ok) gain('morale', 2); else { gain('food', -8); gain('morale', -2); } },
         out: s => s.tmp.ok
@@ -5054,7 +5067,7 @@ template('tpl_quarrel', {
   choices: p => [
     { label: `Decide it yourself, for ${p.a}.`, note: 'Morale −1. Quick, and nobody can say it was not decided.', fx: { morale: -1 }, tags: { decree: 1 }, log: 'settled a quarrel between shifts by decree',
       out: `You hear them for five minutes each and give it to ${p.a}. ${p.b} takes it without a word, which is worse than taking it with several.` },
-    { label: 'Put it to the Commons floor tonight.', logic: s => `Works if ${atLeast('Moreau’s trust', s.chars.moreau.trust, 40)}: the floor settles it, morale +2. Otherwise the floor turns on the council: morale −2.`,
+    { label: 'Put it to the Commons floor tonight.', logic: s => `Works if ${atLeast('Moreau’s trust', x => x.chars.moreau.trust, 40)}: the floor settles it, morale +2. Otherwise the floor turns on the council: morale −2.`,
       tags: { consent: 1, commons: 1 }, log: 'put a quarrel between shifts to the Commons',
       run: s => {
         const ok = s.chars.moreau.trust >= 40; gain('morale', ok ? 2 : -2);
@@ -5145,7 +5158,7 @@ template('tpl_petition', {
         out: `“Half,” ${p.by} says. “Half is not nothing.” It is said the way people say things they have decided to believe.` },
       { label: 'Refuse. Not this term.', note: 'Morale −2.', fx: { morale: -2 }, tags: { decree: 1 }, trust: bt(-3), log: `refused a petition from ${p.gang}`,
         out: `${p.by} nods as if this were the answer they expected, which is the worst part.` },
-      { label: 'Take it to the Commons floor.', logic: s => `Works if ${atLeast('Moreau’s trust', s.chars.moreau.trust, 45)}: granted in full with the floor behind it, and morale +1 more. Otherwise the floor halves it.`,
+      { label: 'Take it to the Commons floor.', logic: s => `Works if ${atLeast('Moreau’s trust', x => x.chars.moreau.trust, 45)}: granted in full with the floor behind it, and morale +1 more. Otherwise the floor halves it.`,
         tags: { consent: 2, commons: 1 }, log: `took a petition from ${p.gang} to the Commons`,
         run: s => {
           const ok = s.chars.moreau.trust >= 45;
@@ -5264,7 +5277,7 @@ template('tpl_shortfall', {
     p.who === 'bao' ? '“It was not me,” Bao says, “which you will notice I am saying before anyone asks.”' : '“A key is a list of names,” Kovač says. “A short list.”'],
   choices: (p, s) => [
     { label: 'Audit the tally, line by line.', tags: { arithmetic: 2 }, log: 'audited the tally after a shortfall',
-      logic: here('bao', s) ? s => `Works if ${atLeast('Bao’s trust', s.chars.bao.trust, 45)}: Bao opens every book and half of it turns up. Otherwise the audit finds nothing, and Bao takes it personally: Bao’s trust −4.` : '50% chance half of it turns up in the books.',
+      logic: here('bao', s) ? s => `Works if ${atLeast('Bao’s trust', x => x.chars.bao.trust, 45)}: Bao opens every book and half of it turns up. Otherwise the audit finds nothing, and Bao takes it personally: Bao’s trust −4.` : '50% chance half of it turns up in the books.',
       run: s => {
         const ok = here('bao', s) ? s.chars.bao.trust >= 45 : chance(0.5);
         if (ok) { gain(p.k, Math.ceil(p.n / 2)); return `Half of it was never missing, only miscounted. ${upper1(p.k)} +${Math.ceil(p.n / 2)}.`; }
@@ -5496,7 +5509,7 @@ template('tpl_trade', {
     const getText = d.eff ? `${dealText(d.get)} and ${d.eff}` : dealText(d.get), deal = () => { for (const k in d.get) gain(k, d.get[k]); if (d.mod) mod(d.mod); };
     return [
       { label: 'Pay Bao’s price.', note: `${upper1(getText)}.`, fx: neg(d.give), tags: { market: 2 }, log: 'bought from Bao’s private stock', run: deal, out: 'It arrives within the hour, by a door you did not know the Tally House had.' },
-      { label: 'Haggle.', logic: s => `Works if ${atLeast('Bao’s trust', s.chars.bao.trust, 50)}: half again as much for the same price. Otherwise Bao takes offence and the deal is off: Bao’s trust −2.`,
+      { label: 'Haggle.', logic: s => `Works if ${atLeast('Bao’s trust', x => x.chars.bao.trust, 50)}: half again as much for the same price. Otherwise Bao takes offence and the deal is off: Bao’s trust −2.`,
         tags: { arithmetic: 1, market: 1 }, log: 'haggled with Bao',
         run: s => {
           if (s.chars.bao.trust < 50) { trust('bao', -2); return '“Then we have both wasted an afternoon,” Bao says, and the stash is suddenly somewhere else.'; }
@@ -5629,7 +5642,7 @@ function guideHTML() {
 
   const decide = `<ul>
     <li>Chips under an option show what happens at once: ▲ is a gain, ▼ is a loss. An amber chip is a risk, and its result is not certain.</li>
-    <li>A line marked with the branching arrow is a gamble. It says what decides the outcome, where the colony stands on it now, and what happens either way.</li>
+    <li>A line marked with the branching arrow is a gamble. It says what decides the outcome, where the colony stands on it now, where the choice itself will leave it if that differs, and what happens either way.</li>
     <li><b>Backs</b> and <b>Opposes</b> show which councillors will gain or lose trust in you. Tick “Show the council’s reasoning” under the options to read why.</li>
     <li>A greyed-out option says what it needs: parts, reserve power, or something you have not built.</li>
     <li>After you choose, the outcome lists what changed and how the council reacted.</li>
@@ -6099,10 +6112,20 @@ function evHead(ev) {
   return `<div class="ev-head"><span class="chip eyebrow k-${k}">${kg(k)}${KNAME[k]}</span>${site ? `<span class="where">${ico('map')} ${esc(site)}</span>` : ''}<span class="when">${S.turn === 0 ? 'Day ' + START_DAY : S.turn > LAST_SPAN ? 'First light' : 'Span ' + S.turn}</span></div>`;
 }
 const stances = c => CAST.map(id => ({ id, d: stance(id, c) })).filter(x => Math.abs(x.d) >= 4).sort((a, b) => b.d - a.d);
-/* A choice's logic line says what decides a gamble and what each outcome does. Written as a function, it reads the
-   live state, so a threshold shows where the colony stands now. */
+/* A choice's logic line says what decides a gamble and what each outcome does. Written as a function, it is given the
+   state the choice's own effects will leave, because that is what run() tests; a threshold shows where the colony
+   stands now and, if the choice itself moves that figure, where it will stand. */
 const byState = v => typeof v === 'function' ? v(S) : v;
-const atLeast = (what, have, min) => `${what} is ${min} or more (now ${Math.floor(have)})`;   /* floor, not round: 49.6 must not read as a pass */
+let LOGIC_TO = null;   /* the state afterOwn() left, while a logic line is being written */
+const atLeast = (what, get, min) => {   /* floor, not round: 49.6 must not read as a pass */
+  const now = Math.floor(get(S)), then = LOGIC_TO ? Math.floor(get(LOGIC_TO)) : now;
+  return `${what} is ${min} or more (now ${now}${then === now ? '' : `, ${then} with this choice`})`;
+};
+function logicText(c) {
+  if (typeof c.logic !== 'function') return c.logic;
+  LOGIC_TO = afterOwn(c);
+  try { return c.logic(LOGIC_TO); } finally { LOGIC_TO = null; }
+}
 function choiceMeta(c, ok) {
   const st = stances(c), up = st.filter(x => x.d > 0), dn = st.filter(x => x.d < 0);
   let m = ok !== true ? `<span class="fx risk">${ico('warn')}${esc(ok)}</span>` : '';
@@ -6124,7 +6147,7 @@ function askHTML() {
   h += `<div class="prose">${ev.text(S).map(p => `<p>${fmt(p)}</p>`).join('')}</div><ol class="choices">`;
   list.forEach((c, i) => {
     const ok = canChoose(c);
-    h += `<li><button class="choice" data-act="choose" data-i="${i}" ${ok === true ? '' : 'disabled'}><span class="c-key" aria-hidden="true">${i + 1}</span><span><span class="c-label">${fmt(c.label)}</span>${c.note ? `<span class="c-note">${fmt(byState(c.note))}</span>` : ''}${c.logic ? `<span class="c-logic">${ico('branch')}<span>${fmt(byState(c.logic))}</span></span>` : ''}${choiceMeta(c, ok)}</span></button></li>`;
+    h += `<li><button class="choice" data-act="choose" data-i="${i}" ${ok === true ? '' : 'disabled'}><span class="c-key" aria-hidden="true">${i + 1}</span><span><span class="c-label">${fmt(c.label)}</span>${c.note ? `<span class="c-note">${fmt(byState(c.note))}</span>` : ''}${c.logic ? `<span class="c-logic">${ico('branch')}<span>${fmt(logicText(c))}</span></span>` : ''}${choiceMeta(c, ok)}</span></button></li>`;
   });
   h += `</ol>`;
   if (list.some(c => stances(c).length)) h += `<label class="opt"><input type="checkbox" id="opt-reason" ${UI.reason ? 'checked' : ''}> Show the council’s reasoning</label>`;
@@ -6700,7 +6723,7 @@ function start(data) {
 window.HALFLIGHT = {
   get S() { return S; }, set S(v) { S = v; setTerm(S); }, sp, was, HARD, PROJECTS, EVENTS, CHARS, ORDERS, GOALS, ENDINGS, ENDING_ORDER, HANDLERS,
   begin, choose, cont, endSpan, issue, setPolicy, econ, project, visibleChoices, canChoose, orderState, crews, decideEnding, render, stance,
-  PERKS, buyPerk, bankOf, bequest, inherit, loadMeta, saveMeta
+  PERKS, buyPerk, bankOf, bequest, inherit, loadMeta, saveMeta, logicText
 };
 try { if (window.claude && window.claude.hot && window.claude.hot.snapshot) window.claude.hot.snapshot(() => ({ S })); } catch (e) { /* not in a viewer */ }
 if (window.claude && window.claude.hot && window.claude.hot.ready) window.claude.hot.ready(start); else start((window.claude && window.claude.hot && window.claude.hot.data) || {});
