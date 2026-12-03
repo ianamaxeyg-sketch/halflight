@@ -803,7 +803,7 @@ const support = (s = S) => clamp(Math.round(50 + (s.morale - 50) * 0.9 + (avgTru
 const voteLine = s => `On the same ballot the colony votes on you. Support today is about ${support(s)} percent, and 50 keeps the office.`;
 /* Councillors who have left the table: Hadley once he lives at the Hollows, Patience once muted, Bao once arrested.
    Their trust still moves, but they say nothing in council and its favors and grudges no longer come from them. */
-/* Hadley is out on the shelf for the span before he walks in, nineteen days by his own account. */
+/* Hadley is out on the shelf for the span before he walks in, nine days by his own account. */
 const hadleyOut = s => s.turn === sp(5) - 1 && !s.seen.hadley_returns;
 const away = (id, s = S) => id === 'hadley' ? !!s.flags.two_fires || hadleyOut(s) : id === 'patience' ? s.flags.patience === 'muted' : id === 'bao' && s.flags.bao === 'arrested';
 /* An ask is put to a councillor who can be answered to. One who leaves the council takes their open asks along. */
@@ -830,7 +830,9 @@ const awakeN = (s = S) => s.pop - frozenN(s);
 const medsGone = s => s.flags.reserve === 'opened' || s.flags.reserve === 'late' || !!s.flags.meds;
 /* Where a councillor is on the map: their own site, the Hollows for anyone from the Keel while the colony winters there and for Hadley once he has gone, or nowhere. */
 const whereIs = (id, s = S) => !away(id, s) || id === 'patience' ? (inHollows(s) && CHARS[id].home === 'keel' ? 'hollows' : CHARS[id].home) : id === 'hadley' && s.flags.two_fires && s.sites.hollows.known ? 'hollows' : null;
-const kovacRole = () => { const k = S && S.flags && S.flags.kovac; return !k || k === 'council' ? 'Acting Administrator, the Watch' : k === 'relieved' ? 'Relieved of office' : 'Captain of the Watch'; };
+const kovacRole = () => { const k = S && S.flags && S.flags.kovac; return !k || k === 'council' ? 'Acting Administrator, the Watch' : k === 'relieved' && S.ending !== 'coup' ? 'Relieved of office' : 'Captain of the Watch'; };
+/* A relieved Kovač who is handed emergency powers is back at the head of the Watch. */
+const reinstate = () => { if (S.flags.kovac === 'relieved') flag('kovac', 'reinstated'); };
 const tier = t => t >= 70 ? 'loyal' : t >= 52 ? 'supportive' : t >= 36 ? 'wary' : t >= 22 ? 'opposed' : 'hostile';
 const quip = (id, up) => pick(CHARS[id][up ? 'up' : 'down']);
 function npc(slot, role) {
@@ -1066,12 +1068,14 @@ function assignGoals(round) {
   if (round === 2) line('info', 'The council has put new asks to you ahead of the Dimming.');
 }
 function addGoal(id) { if (!S.goals.some(g => g.id === id)) S.goals.push({ id, state: 'open', t: S.turn }); }
+/* The last span an ask can be kept in: sp(by), or the goal's own due() where that differs. */
+const dueOf = def => def.due ? def.due() : sp(def.by);
 function checkGoals() {
   for (const g of S.goals) {
     if (g.state !== 'open') continue;
     const def = GOALS[g.id];
     let r = def.check(S);
-    if (!r && S.turn >= sp(def.by)) r = def.late || 'broken';
+    if (!r && S.turn >= dueOf(def)) r = def.late || 'broken';
     if (!r) continue;
     g.state = r; g.t1 = S.turn;
     const res = def[r] || {};
@@ -1342,7 +1346,7 @@ function begin(name, seed, perks, hard) {
 const CHARS = {
   kovac: {
     name: 'Idris Kovač', short: 'Kovač', mono: 'IK', get role() { return kovacRole(); }, home: 'keel', trust: 50, infl: 62,
-    bio: 'Second Officer of the Long Patience. He put the ship down on its belly, buried thirty-eight people, and has held the colony together for 431 days on procedure, short rations and very little sleep. He kept you frozen because he believed a second voice would split the colony.',
+    bio: 'Second Officer of the Long Patience. He put the ship down on its belly, buried thirty-eight people, and has held the colony together for four hundred and thirty-one days on procedure, short rations and very little sleep. He kept you frozen because he believed a second voice would split the colony.',
     wants: 'Order. One chain of command until the danger has passed.',
     values: { decree: 2, consent: -2, arithmetic: 1, sealed: 1, candor: -1, watch: 3, market: -1, ship: 1, wake: -1, commons: -1 },
     up: ['“Sound. I will see it done.”', '“That is the call I would have made.”', '“Good. Nobody will mistake that for weakness.”'],
@@ -1372,13 +1376,13 @@ const CHARS = {
   },
   moreau: {
     name: 'Anneliese Moreau', short: 'Moreau', mono: 'AM', role: 'Speaker of the Commons', home: 'keel', trust: 46, infl: 58,
-    bio: 'A schoolteacher on the manifest and an organizer by temperament. She knows every name in the Keel and most of the grievances. The Commons elected her on day 60, when it became clear nobody else was going to ask the colonists what they wanted.',
+    bio: 'A schoolteacher on the manifest and an organizer by temperament. She knows every name in the Keel and most of the grievances. The Commons elected her on day sixty, when it became clear nobody else was going to ask the colonists what they wanted.',
     wants: 'A vote. Open ledgers. The sleepers woken and families whole.',
     values: { consent: 3, decree: -3, mercy: 2, arithmetic: -2, candor: 2, sealed: -3, commons: 3, wake: 2, watch: -2, market: -1, ship: -1 },
     up: ['“So the charter can bend after all.”', '“I’ll tell them you listened. They won’t believe me at first.”', '“That is what governing looks like.”'],
-    down: ['“Necessity. It is always necessity.”', '“You’ll hear about this at the Commons. From everyone.”', '“They survived a year without you. Remember that.”'],
-    boon: () => { gain('morale', 4); return 'Moreau spoke for you at the Commons, and it carried. Morale +4.'; },
-    grudge: () => { gain('morale', -3); return 'Moreau’s speeches at the Commons have your name in them now. Morale −3.'; }
+    get down() { return ['“Necessity. It is always necessity.”', `“You’ll hear about this ${inHollows() ? 'in the gallery' : 'at the Commons'}. From everyone.”`, '“They survived a year without you. Remember that.”']; },
+    boon: () => { gain('morale', 4); return `Moreau spoke for you ${inHollows() ? 'in the great gallery' : 'at the Commons'}, and it carried. Morale +4.`; },
+    grudge: () => { gain('morale', -3); return `Moreau’s speeches ${inHollows() ? 'in the great gallery' : 'at the Commons'} have your name in them now. Morale −3.`; }
   },
   bao: {
     name: 'Bao Linh', short: 'Bao', mono: 'BL', role: 'Quartermaster, the Tally House', home: 'stores', trust: 50, infl: 46,
@@ -1388,7 +1392,7 @@ const CHARS = {
     up: ['“A pleasure doing business, Governor.”', '“I’ll remember that in the right column.”', '“Sensible. Sense is scarcer than protein here.”'],
     down: ['“Expensive. Not for me, you understand. For you.”', '“I’ll note it in the book. The other book.”', '“Every lock you fit makes someone a locksmith.”'],
     boon: () => { gain('parts', 6); return 'Bao “found” a pallet that was never lost. Parts +6.'; },
-    grudge: s => { if (s.flags.bao === 'arrested') return null; gain('food', -5); gain('parts', -4); return 'Shrinkage at the Tally House. Nobody saw anything. Food −5, parts −4.'; }
+    grudge: s => { if (s.flags.bao === 'arrested') return null; gain('food', -5); gain('parts', -4); return `Shrinkage at ${inHollows(s) ? 'the stores tube' : 'the Tally House'}. Nobody saw anything. Food −5, parts −4.`; }
   },
   hadley: {
     name: 'Yusuf Hadley', short: 'Hadley', mono: 'YH', role: 'Chief Surveyor, the Outriders', home: 'ice', trust: 48, infl: 40,
@@ -1689,7 +1693,7 @@ Object.assign(GOALS, {
   b2_parts: { who: 'bao', round: 2, by: 16, when: s => s.flags.bao !== 'arrested', get text() { return `Hold 40 parts in reserve at the end of span ${sp(16)}.`; }, check: byEnd(16, s => s.parts >= 40),
     memo: ['kept a reserve of parts', 'spent the parts reserve to nothing'],
     kept: { line: 'Forty parts on the shelf. Bao approves of anyone who keeps something back.' }, broken: { line: 'The parts shelf is thin. Bao asked for 40 in hand before the dark.' } },
-  h2_hollows: { who: 'hadley', round: 2, by: 14, when: s => s.sites.hollows.known && s.flags.hollows !== 'declined', get text() { return `Fit out the Hollows to stage 2 by span ${sp(14)}, before the colony chooses how to meet the dark.`; }, check: s => s.sites.hollows.stage >= 2 ? 'kept' : null,
+  h2_hollows: { who: 'hadley', round: 2, by: 14, due: () => sp(15) - 1, when: s => s.sites.hollows.known && s.flags.hollows !== 'declined', get text() { return `Fit out the Hollows to stage 2 by span ${sp(15) - 1}, before the colony chooses how to meet the dark.`; }, check: s => s.sites.hollows.stage >= 2 ? 'kept' : null,
     memo: ['made the Hollows fit to shelter people', 'left the Hollows a bare cave'],
     kept: { line: 'The Hollows can take the colony. Hadley walked the galleries twice to be sure.' }, broken: { line: 'The Hollows are not ready, and the light is nearly gone. Hadley says nothing at all.' } },
   h2_winter: { who: 'hadley', round: 2, by: 16, when: s => !(s.sites.hollows.known && s.flags.hollows !== 'declined'), get text() { return `Seal and lag the dormitories by span ${sp(16)}.`; }, check: s => s.flags.winterized ? 'kept' : null,
@@ -1934,7 +1938,7 @@ Object.assign(EVENTS, {
         out: `Reyes almost smiles. “Two spans of cold showers. Tell them I said sorry.” The Hearth drops to a mutter you can feel in your teeth, and the lights in the Keel go the color of weak tea.`
       },
       {
-        label: 'Patch it hot. The colony cannot spare the power.', note: 'Keeps full output.', risk: 'The patch may not hold',
+        label: 'Patch it hot. The colony cannot spare the power.', note: 'Keeps full output.', logic: '45% chance the patch lets go in two to four spans: the Hearth scrams, reserve power −18 and the Hearth loses 18%. Otherwise it holds, and the Hearth gains 8%.', risk: 'The patch may not hold',
         fx: { parts: -6 }, tags: { arithmetic: 1 }, trust: { reyes: -5 }, log: 'had Loop Two patched hot',
         run: () => { flag('hot_patch'); later(rint(2, 4), { h: 'scramCheck', hidden: true, label: 'The hot patch on Loop Two' }); },
         out: `“It’s your colony,” Reyes says. “It’s my reactor.” He does the patch himself, suited, with the loop running, and does not speak to anyone for the rest of the shift. The gauges read green. Green, he will tell you later, is a color and not a promise.`
@@ -2032,7 +2036,7 @@ Object.assign(EVENTS, {
   hadley_returns: {
     kind: 'discovery', title: 'Out of the Lee', site: 'ice', who: 'hadley',
     text: () => [
-      `Yusuf Hadley walks in off the frost shelf after nineteen days alone, with ice in his beard and a sample case under one arm. He puts two things on your desk.`,
+      `Yusuf Hadley walks in off the frost shelf after nine days alone, with ice in his beard and a sample case under one arm. He puts two things on your desk.`,
       `The first is a map, drawn by hand. Forty kilometres leeward, past where the ship’s charts give up, there is a field of volcanic vents and a run of lava tubes he calls the Hollows. “Warm. Solid. No wind. Room for everyone, if it goes as deep as I think.”`,
       `The second is a grey-violet mat the size of his palm, sealed in film. “Grows on the warm rock out there. In the dark. Lots of it.” Dr. Adeyemi has already picked it up and is holding it to the light as if it might be a letter addressed to her.`
     ],
@@ -2983,14 +2987,17 @@ Object.assign(EVENTS, {
   watch_ultimatum: {
     kind: 'politics', title: 'The Order on the Desk', site: 'keel', who: 'kovac', pool: true, weight: 6,
     when: s => s.turn >= sp(8) && s.chars.kovac.trust < 28 && s.chars.kovac.infl >= 50 && !s.flags.martial,
-    text: () => [
+    text: s => s.flags.kovac === 'relieved' ? [
+      `Kovač comes to your office in a uniform he no longer has the right to wear, with four constables who never stopped saluting him, and leaves the constables outside the door. That, you understand, is a courtesy.`,
+      `“I will be plain. The colony is coming apart, and the office you hold is not holding it. I held it for fourteen months before you took it from me. I am asking you to sign emergency powers to the Watch for the duration, with me at its head: rations, labor, movement. You keep the title. I do the work.” He lays the order on your desk, already drafted. “I am asking. I want it recorded that I asked first.”`
+    ] : [
       `Kovač comes to your office in full uniform, with four constables, and leaves the constables outside the door. That, you understand, is a courtesy.`,
       `“I will be plain. The colony is coming apart, and the office you hold is not holding it. I held it for fourteen months. I am asking you to sign emergency powers to the Watch for the duration: rations, labor, movement. You keep the title. I do the work.” He lays the order on your desk, already drafted. “I am asking. I want it recorded that I asked first.”`
     ],
     choices: [
       {
         label: 'Sign it.', fx: { morale: -6 }, tags: { decree: 3, watch: 3 }, infl: { kovac: 15 }, trust: { kovac: 6 }, log: 'signed emergency powers over to the Watch',
-        run: () => flag('martial'),
+        run: () => { flag('martial'); reinstate(); },
         out: `You sign. Kovač reads your signature as if checking it for forgery. “Thank you, Governor,” he says, and for the first time he sounds tired instead of hard. By the next bell there are constables on the Racks, the Stores and the lock. Everything runs. Nothing is said.`
       },
       {
@@ -3005,13 +3012,13 @@ Object.assign(EVENTS, {
       },
       {
         get label() { return `Offer him the Dimming: full authority for those ${numW(DIM_END - DIM_START + 1)} spans only.`; }, tags: { decree: 2, watch: 1 }, trust: { kovac: 8, moreau: -4 }, infl: { kovac: 6 }, log: 'gave the Watch emergency powers for the Dimming only',
-        run: () => flag('martial_dim'),
+        run: () => { flag('martial_dim'); reinstate(); },
         out: `Kovač reads the amended order twice. “A term,” he says. “With an end written on it.” He looks, briefly, almost grateful. “I have wanted an end written on it for four hundred days.” He signs beneath your name.`
       },
       {
         label: 'Call the council into the room, now, and let him make his case to all of them.', logic: s => `Works if ${atLeast('council trust', avgTrust, 45)}: the council votes him down, and the Watch answers to it. Otherwise the council gives Kovač full authority for the Dimming.`, risk: 'They may side with him',
         tags: { consent: 2, candor: 1 }, log: 'made Kovač argue for emergency powers before the whole council',
-        run: s => { s.tmp.ok = avgTrust() >= 45; if (s.tmp.ok) { infl('kovac', -12); trust('kovac', 4, 'made him argue his case before the council'); } else { flag('martial_dim'); infl('kovac', 6); } },
+        run: s => { s.tmp.ok = avgTrust() >= 45; if (s.tmp.ok) { infl('kovac', -12); trust('kovac', 4, 'made him argue his case before the council'); } else { flag('martial_dim'); reinstate(); infl('kovac', 6); } },
         out: s => s.tmp.ok
           ? `Kovač makes his case well, and in full, to the tired faces round the long table. Then they vote. Against, by a clear margin. He takes off his cap. “Then I serve the council,” he says, and seems, of all things, relieved.`
           : `Kovač makes his case well, and the council hears it in a silence that tells you how it will go. They give him the Dimming: full authority for the ${numW(DIM_END - DIM_START + 1)} dark spans, and not a shift longer. Nobody looks at you while they vote.`
@@ -3054,7 +3061,7 @@ Object.assign(EVENTS, {
           : `You walk out with them, two kilometres onto ${shelf(s)}. You say everything there is to say. Hadley hears you out. “It’s a good speech,” he says. “You should have made it four spans ago.” He takes his share of the stores and goes. You walk back alone, and the lights of the Keel look very few.`
       },
       {
-        label: 'Let them go, and send a radio and a trained Wright with them.', note: 'Forty people leave the ridge, with 8 food. The line between you stays open.',
+        label: 'Let them go, and send a radio and a trained Wright with them.', note: 'Forty people leave the ridge, with 8 food. The line between you stays open. Morale +2.',
         fx: { pop: -40, parts: -6 }, tags: { mercy: 1, outriders: 1, roots: 1 }, trust: { hadley: 10, reyes: -2 }, log: 'let Hadley’s people go to the Hollows with a radio and a Wright',
         run: () => { gain('food', -8); gain('morale', 2); leaveForHollows(40); },
         out: `You count out their stores, and then add a radio set and a young Wright described in Reyes’s report as “annoyingly competent.” Hadley shakes your hand at the lock, which he has never done. Two days later the radio crackles: they are in, it is fourteen degrees, and someone wants to know where the soup ladle went.`
@@ -3440,7 +3447,7 @@ const TABLE = {
   reyes: `Reyes shoves over without looking up. He talks about the Hearth for twenty minutes, in loving and unnecessary detail, and somewhere in the middle of it you realize he is telling you exactly what will fail first in the dark, and what to do when it does.`,
   moreau: `Moreau raises one eyebrow as you sit. “People will talk,” she says. “Let them,” you say. She laughs, a real one, short and surprised. By the end of the meal she has told you which dormitory is frightened and which is merely tired, and that the difference will matter.`,
   bao: `“An honor,” says Bao, and pours you something from a flask that is on no manifest. It tastes of solvent and apricots. He explains, at length and with diagrams drawn in spilled water, where a prudent person might have put things by for a long night.`,
-  hadley: `Hadley nods at the seat. He eats without talking. But when the lamps are turned down for the toast he leans over and says, very low, “If it goes bad, the west lock, not the main. The drift won’t have closed it.” It is the most valuable thing anyone says to you all night.`
+  hadley: `Hadley nods at the seat. He eats without talking. But when the lamps are turned down for the toast he leans over and says, very low, “If it goes bad, the lee lock, not the main. The drift won’t have closed it.” It is the most valuable thing anyone says to you all night.`
 };
 /* The two whose advice is about the Keel say it about the mountain instead. */
 const TABLE_H = {
@@ -3581,11 +3588,11 @@ Object.assign(EVENTS, {
         out: () => `“${NumW(DIM_END - DIM_START + 1)} spans,” you tell them. “${NumW((DIM_END - DIM_START + 1) * 10)} shifts. Here is what each one will cost, and here is what we have to pay it with.” You read out the numbers. It is not a speech anyone will remember. It is a thing they can hold on to.`
       },
       {
-        label: '“Look at the person beside you. That is your warmth.”', fx: { morale: 4 }, tags: { mercy: 1 }, log: 'told the colony to look to each other as the sun went down',
+        label: '“Look at the person beside you. That is your warmth.”', fx: { morale: 4 }, tags: { mercy: 1 }, trust: { moreau: 2 }, log: 'told the colony to look to each other as the sun went down',
         out: s => `They look. A cutter puts an arm round a stranger. A child is passed along the ${inHollows(s) ? 'gallery' : 'rail'}, hand to hand, to the arms it belongs in. You had not known until now how much of governing is telling people a true thing they already knew.`
       },
       {
-        get label() { return inHollows() ? 'Say nothing. Stand with them until the bell.' : 'Say nothing. Stand at the rail with them until the bell.'; }, fx: { morale: 3 }, get log() { return inHollows() ? 'stood with the colony in silence as the light went' : 'stood at the rail in silence as the sun went down'; },
+        get label() { return inHollows() ? 'Say nothing. Stand with them until the bell.' : 'Say nothing. Stand at the rail with them until the bell.'; }, fx: { morale: 3 }, trust: { adeyemi: 4 }, get log() { return inHollows() ? 'stood with the colony in silence as the light went' : 'stood at the rail in silence as the sun went down'; },
         out: s => inHollows(s) ? `You stay until the last of them has gone back to the bunks. Each one, passing, sees that the Governor is still here in the dark with them. It is the cheapest thing you have ever done for them. It may be the most useful.` : `You stay until your face has no feeling in it. One by one they go in, and each one, passing, sees that the Governor is still out here in the dark with them. It is the cheapest thing you have ever done for them. It may be the most useful.`
       },
       {
@@ -3811,7 +3818,7 @@ Object.assign(EVENTS, {
     ],
     choices: [
       {
-        get label() { return inHollows() ? 'Light every lamp on the line.' : 'Light every lamp on the lee wall.'; }, note: 'Drains 8 reserve power.', tags: { mercy: 1, outriders: 1 }, trust: { hadley: 3 }, get log() { return inHollows() ? 'lit the lamp line to bring a lost party home' : 'lit the lee wall to bring a lost party home'; },
+        get label() { return inHollows() ? 'Light every lamp on the line.' : 'Light every lamp on the lee wall.'; }, note: 'Drains 8 reserve power. Morale +6.', tags: { mercy: 1, outriders: 1 }, trust: { hadley: 3 }, get log() { return inHollows() ? 'lit the lamp line to bring a lost party home' : 'lit the lee wall to bring a lost party home'; },
         run: () => { gain('energy', -8); gain('morale', 6); },
         out: s => `${inHollows(s) ? 'Every lamp on the line burns for eleven hours, a string of white beads across the absolute dark' : 'The lee wall of the Keel blazes for eleven hours, a white bar in the absolute dark'}, visible for thirty kilometres. They come in along it at the turn of the shift: Hadley in front, breaking trail, and behind him on one rope all nine, walking. He takes his goggles off and looks up at the lamps. “That’ll do,” he says. “You can turn them off now.”`
       },
@@ -4159,7 +4166,7 @@ Object.assign(ENDINGS, {
   coup: {
     title: 'The Watch Takes the Keel', tone: 'loss', kicker: 'You were relieved of office.',
     text: s => [
-      `The article Kovač cited does exist. It was written for a governor who had died, or gone mad. He read it out at the Plate in a level voice, with forty constables behind him, and nobody in the ${inHollows(s) ? 'gallery' : 'Commons'} spoke.`,
+      `The article Kovač cited does exist. It was written for a governor who had died, or gone mad. He read it out at the Plate in a level voice, with forty constables behind him${s.flags.kovac === 'relieved' ? ' who had never stopped calling him Captain' : ''}, and nobody in the ${inHollows(s) ? 'gallery' : 'Commons'} spoke.`,
       `You are confined to quarters, courteously. Your meals are the standard ration. Once a span Kovač comes and briefs you on the state of the colony, standing, as if you were still his superior, and asks whether you have any advice. Sometimes you do. He writes it down.`,
       `Halflight goes on under the Watch: orderly, hungry, silent. Whether it lives through the Dimming is no longer yours to decide. You were woken because the plan in force had no surviving branch. You have become a branch that did not survive.`
     ]
@@ -4359,7 +4366,9 @@ Object.assign(EVENTS, {
         label: 'Let Patience map it and plan the cut.', note: 'Slower. The best haul, in two spans.',
         tags: { ship: 1 }, trust: { patience: 3 }, log: 'had Patience map the frozen deck before cutting',
         run: () => later(2, { h: 'deckCut', label: 'The frozen engineering deck' }),
-        out: `Patience asks for two spans and a borrowed sonar head from the Ice Works. It maps the block to the centimetre and paints the cut lines on the ice itself, in luminous orange, with small arrows. The salvage crews say it is like being supervised by a very polite god.`
+        out: s => here('patience', s)
+          ? `Patience asks for two spans and a borrowed sonar head from the Ice Works. It maps the block to the centimetre and paints the cut lines on the ice itself, in luminous orange, with small arrows. The salvage crews say it is like being supervised by a very polite god.`
+          : `A slip comes back from the wreck: two spans, and a borrowed sonar head from the Ice Works. Patience maps the block to the centimetre and has the cut lines painted on the ice itself, in luminous orange, with small arrows. The salvage crews say it is like being supervised by a very polite god who only writes notes.`
       },
       {
         label: 'Leave it frozen. The vaults come first.', note: 'Nothing gained. Nothing risked.',
@@ -4952,7 +4961,7 @@ Object.assign(EVENTS, {
     choices: [
       {
         label: 'Publish it. All of it.', note: 'The colony reads its own history.',
-        fx: { morale: -1 }, tags: { candor: 2 }, trust: { kovac: 1, moreau: 3 }, log: 'published Kovač’s log of the first 431 days',
+        fx: { morale: -1 }, tags: { candor: 2 }, trust: { kovac: 1, moreau: 3 }, log: 'published Kovač’s log of the first four hundred and thirty-one days',
         out: `The log goes up in the Commons a page a day, and people read it standing up. Some of it makes them angry. Most of it makes them quiet. By the end, a good many of them have stopped calling him the Administrator, and started calling him Idris.`
       },
       {
@@ -5370,7 +5379,7 @@ template('tpl_cache', {
   text: p => [`${p.hand} and a salvage crew cut into ${p.at} and found ${p.box}, sealed since the fall and still holding pressure. Nobody has opened it. Half the wreck has come to look at it.`,
     'The manifest number is legible. What it says is in the ship’s records, if anybody asks the ship.'],
   choices: (p, s) => [
-    { label: 'Cut it open here.', tags: { commons: 1, candor: 1 }, logic: 'It holds parts (35%), food (30%), letters and keepsakes (20%), or nothing that survived (15%).', log: `opened ${p.box} from the wreck`,
+    { label: 'Cut it open here.', tags: { commons: 1, candor: 1 }, logic: 'It holds parts (35%), food (30%), letters and keepsakes (20%; morale +4), or nothing that survived (15%).', log: `opened ${p.box} from the wreck`,
       run: () => {
         if (p.c === 'parts') { gain('parts', p.amt); return `Fittings, wire and a full set of drive-rated fasteners. Parts +${p.amt}.`; }
         if (p.c === 'food') { gain('food', p.amt - 4); return `Ration bricks, sealed and sound. Food +${p.amt - 4}.`; }
@@ -5532,7 +5541,7 @@ template('tpl_inventor', {
       { label: 'Give them a crew and the scrap pile.', note: 'Uses one of this span’s crews.', req: crewFree, logic: `50% chance it works: ${g.eff} for the rest of the term.`, tags: { [g.tag]: 2 }, log: `gave ${p.by} a crew to build ${g.what}`,
         run: s => { s.orders++; if (chance(0.5)) { mod(gadgetMod(g, p.i)); return `Built out of scrap and stubbornness, and it works. ${win}.`; } return 'They build it, and it runs for a day, and then it doesn’t.'; } },
       { label: 'A bench and their spare evenings.', note: 'No cost.', logic: `25% chance it works, two spans from now: ${g.eff} for the rest of the term.`, tags: { arithmetic: 2 }, log: `gave ${p.by} a bench and spare evenings`,
-        run: () => after(2, `${p.by}’s ${g.short}`, chance(0.25) ? { mod: gadgetMod(g, p.i), k: 'good', text: `${p.by}’s ${g.short} ${g.pl ? 'work' : 'works'}. ${win}.` } : { k: 'info', text: `${p.by}’s ${g.short} ${g.pl ? 'sit' : 'sits'} half-built on a bench in the Keel. ${darkKnown() ? 'Maybe after the dark.' : 'Maybe next year.'}` }),
+        run: () => after(2, `${p.by}’s ${g.short}`, chance(0.25) ? { mod: gadgetMod(g, p.i), k: 'good', text: `${p.by}’s ${g.short} ${g.pl ? 'work' : 'works'}. ${win}.` } : { k: 'info', text: `${p.by}’s ${g.short} ${g.pl ? 'sit' : 'sits'} half-built on a bench. ${darkKnown() ? 'Maybe after the dark.' : 'Maybe next year.'}` }),
         out: `${p.by} takes the bench and the evenings, and the drawings get longer.` },
       { label: 'Not now.', note: 'Morale −1.', fx: { morale: -1 }, tags: { [g.tag]: -1 }, log: `turned down ${p.by}’s ${g.short}`,
         out: `${p.by} folds the drawings up and puts them in a pocket. They will come out again.` }
@@ -5592,8 +5601,8 @@ template('tpl_survey', {
       return (found ? `They found ${v.find}: ${v.eff}.` : 'They found wind and rock and nothing worth hauling.') + (lost ? ` One of the three did not come back. ${p.lead} brought the rope home.` : ' All three came back.');
     };
     return [
-      { label: 'Send them with full kit.', fx: { food: -5 }, logic: `65% chance they come back with ${v.eff}. 10% chance one of them does not come back.`, risk: 'Someone may not come back', tags: { outriders: 1 }, log: `sent ${p.lead} to survey ${v.where} with full kit`, run: go(0.65, 0.1) },
-      { label: 'Send them light and fast.', logic: `40% chance of ${v.eff}. 20% chance one of them does not come back.`, risk: 'Someone may not come back', tags: { outriders: 1, arithmetic: 1 }, log: `sent ${p.lead} to survey ${v.where} light`, run: go(0.4, 0.2) },
+      { label: 'Send them with full kit.', fx: { food: -5 }, logic: `65% chance they come back with ${v.eff}. 10% chance one of them does not come back: morale −2.`, risk: 'Someone may not come back', tags: { outriders: 1 }, log: `sent ${p.lead} to survey ${v.where} with full kit`, run: go(0.65, 0.1) },
+      { label: 'Send them light and fast.', logic: `40% chance of ${v.eff}. 20% chance one of them does not come back: morale −2.`, risk: 'Someone may not come back', tags: { outriders: 1, arithmetic: 1 }, log: `sent ${p.lead} to survey ${v.where} light`, run: go(0.4, 0.2) },
       { label: 'Send a crew with them to haul.', note: `Uses one of this span’s crews. ${upper1(v.heff)}, for certain.`, req: crewFree, tags: { outriders: 1 }, log: `sent a crew with ${p.lead} to ${v.where}`,
         run: s => { s.orders++; surveyGain(v.half); return `With a full crew and a sledge it is slow, safe work: ${v.heff}.`; } },
       { label: 'Not this span.', note: 'Nothing spent.', tags: { outriders: -1 }, log: 'kept the outriders home', out: '“Next span, then,” Hadley says, and rolls the map up very slowly.' }
@@ -5697,7 +5706,7 @@ template('tpl_sight', {
   choices: () => {
     const p = TP('tpl_sight') || {};
     return [
-      { label: 'Send a party out to look.', fx: { food: -3 }, logic: '50% chance they bring back salvage that fell with the ship: parts +12. 15% chance one of them does not come back.', risk: 'Someone may not come back', tags: { outriders: 1 }, log: 'sent a party into the dark to look',
+      { label: 'Send a party out to look.', fx: { food: -3 }, logic: '50% chance they bring back salvage that fell with the ship: parts +12. 15% chance one of them does not come back: morale −2.', risk: 'Someone may not come back', tags: { outriders: 1 }, log: 'sent a party into the dark to look',
         run: () => { const lost = chance(0.15), found = chance(0.5); if (lost) { kill(1, 'cold'); gain('morale', -2); } if (found) gain('parts', 12); return (found ? 'Out there, in the snow: a drift of hull plate from the fall, glinting. Parts +12.' : 'Snow, and the dark, and nothing.') + (lost ? ' One of them was lost on the way back.' : ''); } },
       { label: inHollows() ? 'Put it on the gallery wall: what it was, what it wasn’t.' : 'Put it on the Commons wall: what it was, what it wasn’t.', note: 'Morale +2.', fx: { morale: 2 }, tags: { candor: 2 }, log: 'told the colony what was seen in the dark', out: 'A drawing, an explanation, and a question mark. People like the question mark best.' },
       { label: inHollows() ? 'Close the airlock. Nothing to see.' : 'Close the shutters. Nothing to see.', note: 'Morale −1.', fx: { morale: -1 }, tags: { sealed: 2 }, log: inHollows() ? 'closed the airlock on something in the dark' : 'closed the shutters on something in the dark', out: inHollows() ? 'The airlock closes. People talk about it anyway, behind it.' : 'The shutters come down. People talk about it anyway, behind them.' },
@@ -5857,11 +5866,11 @@ template('tpl_stranded', {
   choices: () => {
     const p = TP('tpl_stranded') || {};
     return [
-      { label: 'Send a rescue party now.', logic: '70% chance everyone comes back. Otherwise one of the rescuers is lost in the wind.', risk: 'A rescuer may be lost', tags: { mercy: 2 }, log: 'sent a rescue party into the wind',
+      { label: 'Send a rescue party now.', logic: '70% chance everyone comes back. Otherwise one of the rescuers is lost in the wind: morale −3.', risk: 'A rescuer may be lost', tags: { mercy: 2 }, log: 'sent a rescue party into the wind',
         run: () => { if (chance(0.7)) return `They come back roped together, all six of them, ${p.lead} carried on the sledge and swearing.`; kill(1, 'cold'); gain('morale', -3); return `They bring back ${p.lead}’s crew. They do not bring back all of themselves. Morale −3.`; } },
-      { label: 'Wait for the wind to drop.', logic: '50% chance they hold out behind the sledge. Otherwise two of them die of cold.', risk: 'Two may die', tags: { arithmetic: 2 }, log: 'waited out the wind on the haul road',
+      { label: 'Wait for the wind to drop.', logic: '50% chance they hold out behind the sledge. Otherwise two of them die of cold: morale −4.', risk: 'Two may die', tags: { arithmetic: 2 }, log: 'waited out the wind on the haul road',
         run: () => { if (chance(0.5)) return `The wind drops at last bell. ${p.lead}’s crew walks in on their own feet, slowly.`; kill(2, 'cold'); gain('morale', -4); return `When the wind drops they go out for them. ${p.lead} is alive. The other two are not. Morale −4.`; } },
-      { label: 'Light the road beacons and heat the shelter hut.', note: 'Power −10.', fx: { energy: -10 }, logic: '90% chance they reach the hut. Otherwise one dies before they get there.', tags: { wrights: 1, commons: 1 }, log: 'lit the haul road for a stranded crew',
+      { label: 'Light the road beacons and heat the shelter hut.', note: 'Power −10.', fx: { energy: -10 }, logic: '90% chance they reach the hut. Otherwise one dies before they get there: morale −2.', tags: { wrights: 1, commons: 1 }, log: 'lit the haul road for a stranded crew',
         run: () => { if (chance(0.9)) return 'The beacons come up one by one along the road, and three shapes move from one to the next.'; kill(1, 'cold'); gain('morale', -2); return 'The beacons come up. Two of them reach the hut. Morale −2.'; } },
       { when: s => here('hadley', s), label: 'Let Hadley go out for them.', note: 'Hadley’s trust +4.', logic: '85% chance Hadley brings all three home. Otherwise Hadley comes home frostbitten: morale −2.', tags: { outriders: 2 }, trust: { hadley: 4 }, log: 'let Hadley go out into the wind',
         run: () => { if (chance(0.85)) return `Hadley brings all three home, and says only that the road needs more beacons.`; gain('morale', -2); return 'Hadley brings them home with frostbite in one hand. The colony hears about the hand.'; } },
@@ -6478,7 +6487,7 @@ function watchList() {
     out.push({ lv: i < 35 ? 'crit' : 'warn', text: `${id === 'wreck' ? 'The Wreck: vault seals are' : TheSite(id) + (id === 'racks' ? ' are' : ' is')} at ${i}%.` + (id === 'wreck' ? ' Under 40%, sleepers die.' : id === 'ice' ? ' Water is running short.' : ''), act: 'fsite', id });
   }
   if (S.morale < 30) out.push({ lv: S.morale < 18 ? 'crit' : 'warn', text: 'Morale is close to breaking. An open floor at the Keel would help.', act: 'fsite', id: 'keel' });
-  for (const g of S.goals) if (g.state === 'open' && sp(GOALS[g.id].by) - S.turn <= 1) out.push({ lv: 'warn', text: `Due ${sp(GOALS[g.id].by) <= S.turn ? 'this span' : 'next span'}: ${GOALS[g.id].text}`, act: 'tab', id: 'threads' });
+  for (const g of S.goals) if (g.state === 'open' && dueOf(GOALS[g.id]) - S.turn <= 1) out.push({ lv: 'warn', text: `Due ${dueOf(GOALS[g.id]) <= S.turn ? 'this span' : 'next span'}: ${GOALS[g.id].text}`, act: 'tab', id: 'threads' });
   return out.slice(0, 5);
 }
 /* Work orders sit in the story panel as well as under the map. On a phone the map's site box is a long scroll below
@@ -6752,11 +6761,11 @@ function modsHTML() {
 }
 function threadsHTML() {
   if (!S) return `<p class="empty">Promises, asks, and the consequences of your decisions are tracked here once the term begins.</p>`;
-  const goals = S.goals.slice().sort((a, b) => (a.state === 'open' ? 0 : 1) - (b.state === 'open' ? 0 : 1) || GOALS[a.id].by - GOALS[b.id].by);
+  const goals = S.goals.slice().sort((a, b) => (a.state === 'open' ? 0 : 1) - (b.state === 'open' ? 0 : 1) || dueOf(GOALS[a.id]) - dueOf(GOALS[b.id]));
   let h = `<p class="sec" style="margin-top:0">Promises and asks</p>`;
   h += goals.length ? goals.map(g => {
     const d = GOALS[g.id];
-    return `<div class="thread"><span class="t">${d.promise ? '' : sigil(d.who, true) + ' '}${esc(d.text)}</span><span class="eta"><span class="pill ${g.state}"><span class="dot"></span>${g.state === 'open' ? 'By span ' + sp(d.by) : g.state === 'kept' ? 'Kept' : g.state === 'lapsed' ? 'Lapsed' : 'Broken'}</span></span></div>`;
+    return `<div class="thread"><span class="t">${d.promise ? '' : sigil(d.who, true) + ' '}${esc(d.text)}</span><span class="eta"><span class="pill ${g.state}"><span class="dot"></span>${g.state === 'open' ? 'By span ' + dueOf(d) : g.state === 'kept' ? 'Kept' : g.state === 'lapsed' ? 'Lapsed' : 'Broken'}</span></span></div>`;
   }).join('') : `<p class="empty">None yet.</p>`;
   const pend = S.pending.slice().sort((a, b) => a.due - b.due);
   h += `<p class="sec">In motion</p>`;
