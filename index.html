@@ -196,7 +196,8 @@ h1, h2, h3, h4, p { margin: 0; }
 .site-flag { fill: var(--crit); stroke: var(--surface); stroke-width: 2; }
 .tok { cursor: pointer; outline: none; }
 .tok-hit { fill: transparent; }
-.hard { margin-top: 14px; } .hard .seg { margin-top: 6px; } .hard p { margin: 8px 0 0; font-size: .92rem; color: var(--fg-dim); } .hard p b { color: var(--fg); }
+.hard { margin-top: 14px; } .hard .seg { margin-top: 6px; }
+@media (max-width: 360px) { .hard .seg button { padding-inline: .5rem; } }   /* None to VII on one row at 320 px */ .hard p { margin: 8px 0 0; font-size: .92rem; color: var(--fg-dim); } .hard p b { color: var(--fg); }
 .tok:focus-visible circle { stroke: var(--fg); stroke-width: 2.5; }
 .tok circle { fill: var(--c); stroke: var(--surface); stroke-width: 2; }
 .tok text { font: 700 condensed 9.5px var(--f-display); font-size: calc(9.5px * var(--g, 1)); fill: var(--oc, #fff); text-anchor: middle; letter-spacing: .03em; pointer-events: none; }
@@ -299,7 +300,7 @@ h1, h2, h3, h4, p { margin: 0; }
 .xfer p { margin: 4px 0 0; max-width: 60ch; }
 .xfer textarea { display: block; width: 100%; max-width: 36rem; min-height: 4.8em; margin-top: 8px; padding: .5rem .6rem; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: var(--fg); font: .78rem/1.35 ui-monospace, Consolas, monospace; word-break: break-all; resize: vertical; }
 .xfer .actions { margin-top: 10px; }
-.xfer .pcode { display: block; width: 100%; max-width: 21rem; min-height: 0; margin-top: 8px; padding: .5rem .6rem; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: var(--fg); font: 600 1.05rem/1.3 ui-monospace, Consolas, monospace; letter-spacing: .08em; text-transform: uppercase; }
+.xfer .pcode { display: block; width: 100%; max-width: 21rem; min-height: 0; margin-top: 8px; padding: .5rem .6rem; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: var(--fg); font: 600 1.05rem/1.3 ui-monospace, Consolas, monospace; font-size: min(1.05rem, 4.4vw); letter-spacing: .08em; text-transform: uppercase; }
 .xfer textarea.pcode { resize: none; overflow: hidden; white-space: pre; word-break: normal; }
 .xfer .textlink { min-height: 32px; padding: .3rem .2rem; border: 0; background: none; color: var(--fg-dim); font: inherit; font-size: .82rem; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .xfer .textlink:hover { color: var(--fg); }
@@ -311,7 +312,8 @@ details.inh-t > p { margin: 8px 0 0; max-width: 60ch; }
 .inh-bank { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; margin-top: 12px; }
 .inh-bank .eyebrow { margin-right: 2px; }
 .inh-msg { margin: 8px 0 0; font-size: .84rem; color: var(--fg); outline: none; }
-.perks { list-style: none; padding: 0; margin: 10px 0 0; max-width: 42rem; }
+.perks { list-style: none; padding: 0; margin: 6px 0 0; max-width: 42rem; }
+.pk-g { margin: 16px 0 0; }
 .perk { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 14px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line-soft); }
 .pk-t { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: .92rem; color: var(--fg); }
 .pk-d { grid-column: 1; margin: 0; font-size: .84rem; line-height: 1.4; color: var(--fg-dim); }
@@ -559,7 +561,9 @@ const VERSION = 1, SAVE_KEY = 'halflight.save.v1', META_KEY = 'halflight.meta.v1
    template literal would keep the sample term's number in every term. */
 const LIGHT_SPANS = [24, 30], DARK_SPANS = [8, 10], SAMPLE_TERM = { len: 36, light: 27 };
 const START_DAY = 431, COHORT = 24, SPAN_MIN = 3, FOOD_KEEP = 200;
-const spoilage = food => food > FOOD_KEEP ? Math.round((food - FOOD_KEEP) * 0.2) : 0;   /* the stores keep 200; a fifth of anything over spoils each span */
+/* The stores keep 200, more with Cold cellars; a fifth of anything over spoils each span, less with Salt and smoke. */
+const foodKeep = (s = S) => FOOD_KEEP + (s ? modAdd(s, 'keep') : 0);
+const spoilage = (food, s = S) => { const k = foodKeep(s); return food > k ? Math.round((food - k) * 0.2 * (s ? modMul(s, 'spoil') : 1)) : 0; };
 let LAST_SPAN = 0, LIGHT = 0, DIM_START = 0, DIM_END = 0;   /* set by setTerm() just below */
 const RACK = [0, 14, 26, 37, 47, 56], HEARTH = [0, 30, 44, 58], MIRROR = [0, 14, 22, 30];
 const RATION = { lean: 0.75, tiered: 0.87, standard: 1, generous: 1.2 };
@@ -661,13 +665,13 @@ function econ(s = S, t = s.turn) {
     if (s.flags.winterized) heat = 1 + (heat - 1) * 0.55;
     if (s.flags.cairn) heat = 1 + (heat - 1) * 0.85;
   }
-  let hab = awake * 0.075 * heat;
+  let hab = awake * 0.075 * heat * modMul(s, 'hab');
   if (doc === 'hollows') hab *= st.hollows.stage >= 3 ? 0.4 : 0.6;
   if (s.flags.heatloop) hab *= 0.85;
   if (dim && hardOf(s) >= 2) hab *= hardOf(s) >= 6 ? 1.75 : 1.3;
   let lamps = 5 * st.racks.lvl;
   if (doc === 'dusk') lamps *= 0.5;
-  const cryo = ((s.sleepers + frozen) * 0.06 + modAdd(s, 'cryo')) * (s.flags.vaultcool ? 0.7 : 1);
+  const cryo = ((s.sleepers + frozen) * 0.06 + modAdd(s, 'cryo')) * (s.flags.vaultcool ? 0.7 : 1) * modMul(s, 'cryo');
   const energyProd = hearth + mirror + extra;
   const energyUse = (hab + lamps + cryo) * modMul(s, 'energyUse') + modAdd(s, 'energyUse');
   return {
@@ -703,7 +707,7 @@ function project() {
   for (let t = Math.max(1, S.turn); t <= LAST_SPAN; t++) {
     s.mods = s.mods.filter(m => m.until == null || m.until >= t);
     const e = econ(s, t);
-    s.food += e.foodNet; s.food -= spoilage(s.food); s.energy = Math.min(s.cap, s.energy + e.energyNet);
+    s.food += e.foodNet; s.food -= spoilage(s.food, s); s.energy = Math.min(s.cap, s.energy + e.energyNet);
     if (s.food < 0 && foodOut == null) foodOut = t;
     if (s.energy < 0 && powerOut == null) powerOut = t;
     s.food = Math.max(0, s.food); s.energy = Math.max(0, s.energy);
@@ -1023,7 +1027,7 @@ function simulate() {
     S.streak.famine++; gain('morale', -8);
     line('loss', `The stores ran dry before the span did. ${PluralW(d, 'person', 'people')} died of hunger.`);
   } else S.streak.famine = 0;
-  const rot = spoilage(S.food);
+  const rot = spoilage(S.food, S);
   if (rot) { S.food -= rot; line('info', `${rot} food spoiled in the overfull stores.`); }
   S.energy += e.energyNet;
   if (S.energy < 0) {
@@ -1132,7 +1136,7 @@ function setPolicy(k, v) {
 function shiftLock() { return !!S && S.turn >= 1 && S.policy.shifts === 'long' && S.orders > crews() - 1; }
 
 /* ---------- work orders ---------- */
-const crews = () => 2 + (econ().awake >= 360 ? 1 : 0) + (S.policy.shifts === 'long' ? 1 : 0);
+const crews = () => 2 + (econ().awake >= 360 ? 1 : 0) + (S.policy.shifts === 'long' ? 1 : 0) + modAdd(S, 'crew');
 function orderState(o) {
   if (S.phase !== 'free') return S.phase === 'ended' ? 'The term is over' : 'Settle the matter in front of you first';
   if (S.orders >= crews()) return 'Every crew is committed this span';
@@ -1256,9 +1260,13 @@ const HARD = [
   { name: 'Worn works', say: 'Every working site wears 1% more each span.' },
   { name: 'Hard luck', say: 'Disasters come half again as often, and every councillor starts 5 trust colder.' },
   { name: 'Lean years', say: 'The Racks grow 12% less and the Hearth gives 8% less power, all term.' },
-  { name: 'The long dark', say: 'In the Dimming, heating costs 75% more, not 30%. The debris field holds 60 fewer parts.' }
+  { name: 'The long dark', say: 'In the Dimming, heating costs 75% more, not 30%. The debris field holds 60 fewer parts.' },
+  /* Added 2026-12-03 with the larger inheritance, which makes VI a near-certain win once much of it is bought. */
+  { name: 'Bare hands', say: 'No advantage bought with the inheritance applies. What the term leaves still passes on.' }
 ];
-const HARD_PAY = 0.15, ROMAN = ['', 'I', 'II', 'III', 'IV', 'V', 'VI'];
+const HARD_PAY = 0.15, ROMAN = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII'], BARE = 7;
+/* Hardship VII: the term starts with none of the advantages bought. */
+const bare = s => hardOf(s) >= BARE;
 const hardOf = s => (s && s.hard) || 0;
 /* The day-one effects of a term's hardship; the rest are rules read where they apply (econ, simulate, drawPool). */
 function harden(s) {
@@ -1270,33 +1278,62 @@ function harden(s) {
   if (h >= 6) s.salvage -= 60;
 }
 const hardPick = m => clamp(Math.floor(m.hardOn) || 0, 0, m.hard || 0);
-const inhMod = (s, k, label, mul, add) => {
+const inhMod = (s, k, label, mul, add, until) => {
   s.mods = s.mods.filter(m => m.id !== 'inh_' + k);
-  s.mods.push({ id: 'inh_' + k, label: 'Inherited: ' + label, k, mul: mul == null ? null : mul, add: add == null ? null : add, until: null });
+  s.mods.push({ id: 'inh_' + k, label: 'Inherited: ' + label, k, mul: mul == null ? null : mul, add: add == null ? null : add, until: until == null ? null : until });
 };
+const SHARE = ['a fifth', 'a sixth', 'a seventh', 'an eighth'];
+const spoilShare = (s = S) => SHARE[clamp(Math.round(5 / (s ? modMul(s, 'spoil') : 1)) - 5, 0, SHARE.length - 1)];
 /* say(n): the effect at rank n, for the shop. got(n): the same as a phrase, for the day-one journal entry.
-   Rank n costs n times the base cost. cost0 is the price before terms grew to 30 spans and left far more in store;
-   reprice() credits a meta from before then the difference on the ranks it owns. Deeper banks sits before charged cells so the extra charge fits under the cap. */
+   ranks[n - 1] is the price of rank n. For the nine advantages from before 2026-12-03, cost is the price of rank 1 and
+   rank n up to max0, their old top rank, still costs n times cost, so every rank a meta from
+   before owns keeps its price and the meta keeps its bank exactly. The ranks above max0, and the new advantages, were
+   priced so that a careful player buys everything in about fifteen terms; the higher ones take a second kind of stock,
+   since power is what terms leave least of. cost0 is the price before terms grew to 30 spans and left far more in
+   store; reprice() credits a meta from before then the difference on the ranks it owns (ranks 1-3, n times the base).
+   max0 is also the top rank the older progress codes are packed with (PERK_RADIX1).
+   Order matters in inherit(): Deeper banks sits before Charged cells so the extra charge fits under the cap. The shop
+   shows them in this order, grouped by what they are bought with (res). */
 const PERKS = [
-  { id: 'seed', res: 'food', name: 'Seed stock', max: 3, cost: { food: 150 }, cost0: { food: 30 }, say: n => `Every term starts with ${12 * n} more food.`, got: n => `${12 * n} more food`, apply: (s, n) => { s.food += 12 * n; } },
-  { id: 'strains', res: 'food', name: 'Hardier strains', max: 3, cost: { food: 250 }, cost0: { food: 50 }, say: n => `The Racks grow ${5 * n}% more food, all term.`, got: n => `Racks that grow ${5 * n}% more`, apply: (s, n) => inhMod(s, 'racks', `hardier strains, the Racks +${5 * n}%`, 1 + 0.05 * n) },
-  { id: 'kit', res: 'parts', name: 'Spare kit', max: 3, cost: { parts: 20 }, cost0: { parts: 20 }, say: n => `Every term starts with ${6 * n} more parts.`, got: n => `${6 * n} more parts`, apply: (s, n) => { s.parts += 6 * n; } },
-  { id: 'works', res: 'parts', name: 'Sound works', max: 3, cost: { parts: 25 }, cost0: { parts: 25 }, say: n => `Every site starts ${4 * n}% sounder: the Racks, the Hearth, the Mirror Field, the Ice Works and the vault seals.`, got: n => `every site ${4 * n}% sounder`, apply: (s, n) => { for (const id in s.sites) if (s.sites[id].integ != null) s.sites[id].integ = clamp(s.sites[id].integ + 4 * n, 5, 100); } },
-  { id: 'notes', res: 'parts', name: 'Machinists’ notes', max: 1, cost: { parts: 90 }, cost0: { parts: 90 }, say: () => 'The colony makes 1 more part every span, 4 instead of 3.', got: () => '1 more part a span', apply: (s, n) => inhMod(s, 'parts', 'machinists’ notes, 1 more part a span', null, n) },
-  { id: 'banks', res: 'energy', name: 'Deeper banks', max: 2, cost: { energy: 125 }, cost0: { energy: 25 }, say: n => `The reserve holds ${CAP0 + 10 * n} from the start, not ${CAP0}.`, got: n => `a reserve that holds ${CAP0 + 10 * n}`, apply: (s, n) => { s.cap += 10 * n; } },
-  { id: 'cells', res: 'energy', name: 'Charged cells', max: 3, cost: { energy: 75 }, cost0: { energy: 15 }, say: n => `Every term starts with ${10 * n} more power banked.`, got: n => `${10 * n} more power banked`, apply: (s, n) => { s.energy = Math.min(s.cap, s.energy + 10 * n); } },
+  { id: 'seed', res: 'food', name: 'Seed stock', max: 5, max0: 3, cost: { food: 150 }, cost0: { food: 30 }, ranks: [{ food: 150 }, { food: 300 }, { food: 450 }, { food: 500 }, { food: 550 }], say: n => `Every term starts with ${12 * n} more food.`, got: n => `${12 * n} more food`, apply: (s, n) => { s.food += 12 * n; } },
+  { id: 'strains', res: 'food', name: 'Hardier strains', max: 5, max0: 3, cost: { food: 250 }, cost0: { food: 50 }, ranks: [{ food: 250 }, { food: 500 }, { food: 750 }, { food: 800 }, { food: 850 }], say: n => `The Racks grow ${5 * n}% more food, all term.`, got: n => `Racks that grow ${5 * n}% more`, apply: (s, n) => inhMod(s, 'racks', `hardier strains, the Racks +${5 * n}%`, 1 + 0.05 * n) },
+  { id: 'cellars', res: 'food', name: 'Cold cellars', max: 5, ranks: [{ food: 70 }, { food: 140 }, { food: 210 }, { food: 280 }, { food: 350 }], say: n => `The stores keep ${FOOD_KEEP + 30 * n} food before any of it spoils, not ${FOOD_KEEP}.`, got: n => `stores that keep ${FOOD_KEEP + 30 * n} food`, apply: (s, n) => inhMod(s, 'keep', `cold cellars, the stores keep ${FOOD_KEEP + 30 * n} food`, null, 30 * n) },
+  { id: 'salt', res: 'food', name: 'Salt and smoke', max: 3, ranks: [{ food: 85 }, { food: 170 }, { food: 255 }], say: n => `Food over what the stores keep spoils at ${SHARE[n]} a span, not ${SHARE[0]}.`, got: n => `food that spoils at ${SHARE[n]} a span`, apply: (s, n) => inhMod(s, 'spoil', `salt and smoke, ${SHARE[n]} of the excess spoils`, 5 / (5 + n)) },
+  { id: 'kit', res: 'parts', name: 'Spare kit', max: 5, max0: 3, cost: { parts: 20 }, cost0: { parts: 20 }, ranks: [{ parts: 20 }, { parts: 40 }, { parts: 60 }, { parts: 75 }, { parts: 90 }], say: n => `Every term starts with ${6 * n} more parts.`, got: n => `${6 * n} more parts`, apply: (s, n) => { s.parts += 6 * n; } },
+  { id: 'works', res: 'parts', name: 'Sound works', max: 5, max0: 3, cost: { parts: 25 }, cost0: { parts: 25 }, ranks: [{ parts: 25 }, { parts: 50 }, { parts: 75 }, { parts: 90 }, { parts: 105 }], say: n => `Every site starts ${4 * n}% sounder: the Racks, the Hearth, the Mirror Field, the Ice Works and the vault seals.`, got: n => `every site ${4 * n}% sounder`, apply: (s, n) => { for (const id in s.sites) if (s.sites[id].integ != null) s.sites[id].integ = clamp(s.sites[id].integ + 4 * n, 5, 100); } },
+  { id: 'notes', res: 'parts', name: 'Machinists’ notes', max: 3, max0: 1, cost: { parts: 90 }, cost0: { parts: 90 }, ranks: [{ parts: 90 }, { parts: 160 }, { parts: 230 }], say: n => `The colony makes ${n} more part${n > 1 ? 's' : ''} every span, ${3 + n} instead of 3.`, got: n => `${n} more part${n > 1 ? 's' : ''} a span`, apply: (s, n) => inhMod(s, 'parts', `machinists’ notes, ${n} more part${n > 1 ? 's' : ''} a span`, null, n) },
+  { id: 'charts', res: 'parts', name: 'Survey charts', max: 5, ranks: [{ food: 25, parts: 10 }, { food: 50, parts: 20 }, { food: 75, parts: 30 }, { food: 100, parts: 40 }, { food: 125, parts: 50 }], say: n => `The debris field holds ${20 * n} more parts to salvage.`, got: n => `${20 * n} more parts in the debris field`, apply: (s, n) => { s.salvage += 20 * n; } },
+  { id: 'cutters', res: 'parts', name: 'Cutting torches', max: 3, ranks: [{ parts: 15, energy: 15 }, { parts: 30, energy: 30 }, { parts: 45, energy: 45 }], say: n => `Salvage crews bring back ${10 * n}% more.`, got: n => `salvage crews that bring back ${10 * n}% more`, apply: (s, n) => inhMod(s, 'salvage', `cutting torches, salvage +${10 * n}%`, 1 + 0.1 * n) },
+  { id: 'tools', res: 'parts', name: 'Good tools', max: 5, ranks: [{ parts: 10 }, { parts: 25 }, { parts: 35 }, { parts: 50 }, { parts: 60 }], say: n => `A repair restores ${30 + 3 * n}% integrity, not 30%.`, got: n => `repairs that restore ${30 + 3 * n}%`, apply: (s, n) => inhMod(s, 'repair', `good tools, repairs restore ${30 + 3 * n}%`, null, 3 * n) },
+  { id: 'spares', res: 'parts', name: 'Machined spares', max: 3, ranks: [{ parts: 20 }, { parts: 40 }, { parts: 60 }], say: n => `A repair costs ${8 - n} parts, not 8.`, got: n => `repairs that cost ${8 - n} parts`, apply: (s, n) => inhMod(s, 'repairCost', `machined spares, repairs cost ${8 - n} parts`, null, -n) },
+  { id: 'credit', res: 'parts', name: 'Tally House credit', max: 3, ranks: [{ food: 70 }, { food: 140 }, { food: 210 }], say: n => `Each trade of 8 food brings ${9 + n} parts, not 9.`, got: n => `${9 + n} parts for each 8 food traded`, apply: (s, n) => inhMod(s, 'trade', `Tally House credit, ${9 + n} parts for 8 food`, null, n) },
+  { id: 'banks', res: 'energy', name: 'Deeper banks', max: 5, max0: 2, cost: { energy: 125 }, cost0: { energy: 25 }, ranks: [{ energy: 125 }, { energy: 250 }, { food: 100, energy: 250 }, { food: 150, energy: 275 }, { food: 200, energy: 300 }], say: n => `The reserve holds ${CAP0 + 10 * n} from the start, not ${CAP0}.`, got: n => `a reserve that holds ${CAP0 + 10 * n}`, apply: (s, n) => { s.cap += 10 * n; } },
+  { id: 'cells', res: 'energy', name: 'Charged cells', max: 5, max0: 3, cost: { energy: 75 }, cost0: { energy: 15 }, ranks: [{ energy: 75 }, { energy: 150 }, { energy: 225 }, { food: 100, energy: 225 }, { food: 125, energy: 250 }], say: n => `Every term starts with ${10 * n} more power banked.`, got: n => `${10 * n} more power banked`, apply: (s, n) => { s.energy = Math.min(s.cap, s.energy + 10 * n); } },
   /* Kept small: the Dimming turns on a few points of power, and +12% here alone cut a careless bot's Cold Iron rate from 50% to 12%. */
-  { id: 'tuned', res: 'energy', name: 'Tuned Hearth', max: 2, cost: { energy: 200 }, cost0: { energy: 40 }, say: n => `The Hearth makes ${3 * n}% more power, all term.`, got: n => `a Hearth that makes ${3 * n}% more`, apply: (s, n) => inhMod(s, 'hearth', `tuned Hearth, +${3 * n}% power`, 1 + 0.03 * n) },
-  { id: 'name', res: 'mixed', name: 'A good name', max: 2, cost: { food: 75, parts: 10, energy: 50 }, cost0: { food: 15, parts: 10, energy: 10 }, say: n => `Every councillor starts ${3 * n} trust warmer toward you.`, got: n => `a council ${3 * n} trust warmer`, apply: (s, n) => { for (const id in s.chars) s.chars[id].trust = clamp(s.chars[id].trust + 3 * n, 0, 100); } }
+  { id: 'tuned', res: 'energy', name: 'Tuned Hearth', max: 4, max0: 2, cost: { energy: 200 }, cost0: { energy: 40 }, ranks: [{ energy: 200 }, { energy: 400 }, { food: 150, energy: 400 }, { food: 200, energy: 425 }], say: n => `The Hearth makes ${3 * n}% more power, all term.`, got: n => `a Hearth that makes ${3 * n}% more`, apply: (s, n) => inhMod(s, 'hearth', `tuned Hearth, +${3 * n}% power`, 1 + 0.03 * n) },
+  { id: 'capac', res: 'energy', name: 'Spare capacitors', max: 2, ranks: [{ parts: 10, energy: 90 }, { parts: 20, energy: 160 }], say: n => `Storage cells can be built ${numW(2 + n)} times a term, not twice. Each raises the reserve by 40.`, got: n => `stock for ${numW(2 + n)} storage cells`, apply: (s, n) => inhMod(s, 'cells', `spare capacitors, storage cells can be built ${numW(2 + n)} times`, null, n) },
+  { id: 'vault', res: 'energy', name: 'Vault tuning', max: 4, ranks: [{ energy: 20 }, { energy: 40 }, { energy: 60 }, { energy: 80 }], say: n => `The vaults draw ${5 * n}% less power.`, got: n => `vaults that draw ${5 * n}% less`, apply: (s, n) => inhMod(s, 'cryo', `vault tuning, the vaults draw ${5 * n}% less`, 1 - 0.05 * n) },
+  { id: 'lagging', res: 'energy', name: 'Lagged walls', max: 3, ranks: [{ energy: 40 }, { energy: 80 }, { energy: 120 }], say: n => `Heating costs ${2 * n}% less, all term.`, got: n => `heating that costs ${2 * n}% less`, apply: (s, n) => inhMod(s, 'hab', `lagged walls, heating −${2 * n}%`, 1 - 0.02 * n) },
+  { id: 'mirrors', res: 'energy', name: 'Raised heliostats', max: 2, ranks: [{ parts: 15, energy: 60 }, { parts: 25, energy: 120 }], say: n => `The Mirror Field starts at level ${1 + n}, not 1.`, got: n => `a Mirror Field at level ${1 + n}`, apply: (s, n) => { s.sites.mirror.lvl = Math.min(3, s.sites.mirror.lvl + n); } },
+  { id: 'name', res: 'mixed', name: 'A good name', max: 4, max0: 2, cost: { food: 75, parts: 10, energy: 50 }, cost0: { food: 15, parts: 10, energy: 10 }, ranks: [{ food: 75, parts: 10, energy: 50 }, { food: 150, parts: 20, energy: 100 }, { food: 200, parts: 25, energy: 100 }, { food: 250, parts: 30, energy: 110 }], say: n => `Every councillor starts ${3 * n} trust warmer toward you.`, got: n => `a council ${3 * n} trust warmer`, apply: (s, n) => { for (const id in s.chars) s.chars[id].trust = clamp(s.chars[id].trust + 3 * n, 0, 100); } },
+  { id: 'songs', res: 'mixed', name: 'Old songs', max: 3, ranks: [{ food: 50, energy: 20 }, { food: 100, energy: 40 }, { food: 150, energy: 60 }], say: n => `Morale settles ${n} point${n > 1 ? 's' : ''} higher, all term.`, got: n => `morale that settles ${n} higher`, apply: (s, n) => inhMod(s, 'morale', `old songs, morale settles ${n} higher`, null, n) },
+  { id: 'drilled', res: 'mixed', name: 'Drilled crews', max: 3, ranks: [{ food: 50, parts: 5, energy: 15 }, { food: 100, parts: 10, energy: 30 }, { food: 150, parts: 15, energy: 45 }], say: n => `One more work crew for the first ${2 * n} spans.`, got: n => `one more work crew for the first ${2 * n} spans`, apply: (s, n) => inhMod(s, 'crew', `drilled crews, one more crew`, null, 1, 2 * n) }
 ];
+/* The ranks each advantage had before 2026-12-03, in the order the older progress codes pack them (v1 to v3), and the
+   ranks the current code (v4) packs. A code is read with the list it was written with, so neither list may change:
+   a new advantage or a new top rank needs a new code version. */
+const PERK_RADIX1 = [['seed', 3], ['strains', 3], ['kit', 3], ['works', 3], ['notes', 1], ['banks', 2], ['cells', 3], ['tuned', 2], ['name', 2]];
+const PERK_RADIX4 = [['seed', 5], ['strains', 5], ['cellars', 5], ['salt', 3], ['kit', 5], ['works', 5], ['notes', 3], ['charts', 5], ['cutters', 3],
+  ['tools', 5], ['spares', 3], ['credit', 3], ['banks', 5], ['cells', 5], ['tuned', 4], ['capac', 2], ['vault', 4], ['lagging', 3], ['mirrors', 2], ['name', 4], ['songs', 3], ['drilled', 3]];
 const cleanBank = b => Object.fromEntries(BANK.map(k => [k, b && typeof b[k] === 'number' && isFinite(b[k]) ? Math.max(0, Math.floor(b[k])) : 0]));
 function cleanPerks(p) {
   const o = {};
   if (p && typeof p === 'object') for (const d of PERKS) { const r = p[d.id]; if (typeof r === 'number' && r >= 1) o[d.id] = Math.min(d.max, Math.floor(r)); }
   return o;
 }
-const perkCost = (p, n) => Object.fromEntries(Object.entries(p.cost).map(([k, v]) => [k, v * n]));
-function reprice(earned, perks) { for (const p of PERKS) for (let n = 1; n <= (perks[p.id] || 0); n++) for (const k in p.cost) earned[k] += (p.cost[k] - (p.cost0[k] || 0)) * n; }
+const perkCost = (p, n) => Object.assign({}, p.ranks[n - 1]);
+/* Only advantages from before the 30-span prices carry cost0, and a meta from then owns ranks 1-3 at most. */
+function reprice(earned, perks) { for (const p of PERKS) if (p.cost0) for (let n = 1; n <= Math.min(3, perks[p.id] || 0); n++) for (const k in p.cost) earned[k] += (p.cost[k] - (p.cost0[k] || 0)) * n; }
 /* What is left to spend. It dips below zero only when two codes that each spent the same stock are merged. */
 function bankOf(m) {
   const o = Object.assign({}, m.earned);
@@ -1318,10 +1355,18 @@ function bequest(s) {
   for (const k of BANK) o[k] = Math.max(0, Math.floor(s[k] * pct / 100 * pay));
   return o;
 }
+/* Applies the ranks bought and returns what they gave, as { res, text }, in PERKS order. */
 function inherit(s, perks) {
   const got = [];
-  for (const p of PERKS) { const n = Math.min(p.max, Math.floor(+perks[p.id] || 0)); if (n > 0) { p.apply(s, n); got.push(p.got(n)); } }
+  for (const p of PERKS) { const n = Math.min(p.max, Math.floor(+perks[p.id] || 0)); if (n > 0) { p.apply(s, n); got.push({ res: p.res, text: p.got(n) }); } }
   return got;
+}
+/* The day-one journal line: one sentence for a few advantages, else one for each of the shop's groups. */
+function inheritLine(got) {
+  const lead = 'The governors before you left this term ';
+  if (got.length <= 4) return lead + listAnd(got.map(g => g.text)) + '.';
+  return lead + pluralW(got.length, 'advantage') + '. ' + PERK_GROUPS.filter(([res]) => got.some(g => g.res === res))
+    .map(([res, head]) => `${head}: ${listAnd(got.filter(g => g.res === res).map(g => g.text))}.`).join(' ');
 }
 
 function begin(name, seed, perks, hard) {
@@ -1331,8 +1376,8 @@ function begin(name, seed, perks, hard) {
   S.hard = hard != null ? clamp(Math.floor(hard) || 0, 0, HARD.length) : hardPick(m);
   harden(S);
   if (S.hard) log('story', 'A harder mandate', `This term is played at hardship ${ROMAN[S.hard]}. ${HARD.slice(0, S.hard).map(h => h.say).join(' ')}`);
-  const s0 = snap(), got = inherit(S, perks || m.perks);
-  if (got.length) log('story', 'What earlier terms left you', `The governors before you left this term ${got.length > 1 ? got.slice(0, -1).join(', ') + ' and ' + got[got.length - 1] : got[0]}.`, { d: diff(s0) });
+  const s0 = snap(), got = bare(S) ? [] : inherit(S, perks || m.perks);
+  if (got.length) log('story', 'What earlier terms left you', inheritLine(got), { d: diff(s0) });
   S.queue = ['i_wake', 'i_brief', 'i_keel', 'i_address'].map(id => ({ id }));
   nextUp();
   return S;
@@ -1468,10 +1513,17 @@ function barter(s = S, t = s.turn) {
   const k = Math.floor(t / 3), f = (t - 3 * k) / 3, at = i => BARTER[0] + Math.floor(hash01(s.seed, i) * (BARTER[1] - BARTER[0] + 1));
   return Math.round(at(k) + (at(k + 1) - at(k)) * f);
 }
+/* What inherited advantages make of a few orders. With no term (s null, the guide on the title screen) they give the
+   plain figures. */
+const repairPct = (s = S) => 30 + (s ? modAdd(s, 'repair') : 0);
+const repairCost = (s = S) => Math.max(1, 8 + (s ? modAdd(s, 'repairCost') : 0));
+const salvRange = (s = S) => { const f = (s && s.flags.rail ? 1.33 : 1) * (s ? modMul(s, 'salvage') : 1); return [Math.round(22 * f), Math.round(30 * f)]; };
+const tradeParts = (s = S) => 9 + (s ? modAdd(s, 'trade') : 0);
+const cellsMax = (s = S) => 2 + (s ? modAdd(s, 'cells') : 0);
 const repair = (id, label, memo, who, text) => ({
-  site: id, label, desc: 'Restores 30% integrity.', cost: { parts: 8 }, memo, trust: who ? { [who]: 2 } : null,
+  site: id, label, desc: s => `Restores ${repairPct(s)}% integrity.`, get cost() { return { parts: repairCost() }; }, memo, trust: who ? { [who]: 2 } : null,
   can: s => s.sites[id].integ <= 92 || 'Already in good order',
-  run: s => { fix(id); return text + ' Integrity ' + s.sites[id].integ + '%.'; }
+  run: s => { fix(id, repairPct(s)); return text + ' Integrity ' + s.sites[id].integ + '%.'; }
 });
 Object.assign(ORDERS, {
   racks_fix: repair('racks', 'Overhaul the racks', 'put a crew on the Racks', 'adeyemi', 'Crews stripped and reseated the pump manifolds.'),
@@ -1490,7 +1542,7 @@ Object.assign(ORDERS, {
   },
   hearth_cells: {
     site: 'hearth', label: 'Build storage cells', desc: 'Raises reserve capacity by 40.', cost: { parts: 16 }, trust: { reyes: 2 }, memo: 'built storage cells',
-    can: s => s.counts.cells < 2 || 'No more cell stock to wire in',
+    can: s => s.counts.cells < cellsMax(s) || 'No more cell stock to wire in',
     run: s => { s.cap += 40; s.counts.cells++; return 'A bank of salvaged drive capacitors is wired into the bus. Reserve capacity is now ' + s.cap + '.'; }
   },
   mirror_fix: Object.assign(repair('mirror', 'Realign the mirrors', 'put a crew on the Mirror Field', null, 'Dust blown, actuators greased, every panel back on the sun.'),
@@ -1503,10 +1555,10 @@ Object.assign(ORDERS, {
   },
   ice_fix: repair('ice', 'Shore up the cut', 'put a crew on the Ice Works', 'hadley', 'New props, a relaid haul road, and the melt line lagged.'),
   salvage: {
-    site: 'wreck', label: 'Send a salvage crew', desc: s => 'Brings back ' + (s.flags.rail ? '29 to 40' : '22 to 30') + ' parts. About ' + s.salvage + ' left in the field.', memo: 'sent salvage crews',
+    site: 'wreck', label: 'Send a salvage crew', desc: s => 'Brings back ' + salvRange(s).join(' to ') + ' parts. About ' + s.salvage + ' left in the field.', memo: 'sent salvage crews',
     can: s => s.salvage > 0 || 'The field is picked clean',
     run: s => {
-      const n = Math.min(s.salvage, Math.round(rint(22, 30) * (s.flags.rail ? 1.33 : 1)));
+      const n = Math.min(s.salvage, Math.round(rint(22, 30) * (s.flags.rail ? 1.33 : 1) * modMul(s, 'salvage')));
       s.salvage -= n; gain('parts', n); s.counts.salvage++;
       if (s.flags.bao !== 'arrested') trust('bao', 1);
       let t = 'The crew came back with ' + plural(n, 'part') + ' cut from the debris field.';
@@ -1548,11 +1600,12 @@ Object.assign(ORDERS, {
   },
   trade_parts: {
     site: 'stores', label: 'Trade food for parts', cost: { food: 8 }, tags: { market: 1 },
-    desc: s => away('bao', s) ? 'Bao is gone, but the clerks still buy hoarded scrap: 8 food for 9 parts.' : 'Bao turns 8 food into 9 parts.',
+    desc: s => away('bao', s) ? `Bao is gone, but the clerks still buy hoarded scrap: 8 food for ${tradeParts(s)} parts.` : `Bao turns 8 food into ${tradeParts(s)} parts.`,
     run: s => {
-      gain('parts', 9); s.counts.trade++;
-      if (away('bao', s)) return 'The clerks posted a ration price on the Tally House door. By the end of the shift, eight units of food had bought nine parts of hoarded scrap out of the bunks.';
-      trust('bao', 2, 'traded through the Tally House'); return 'Eight units of food went out the side door. Nine parts came in the front.';
+      const n = tradeParts(s);
+      gain('parts', n); s.counts.trade++;
+      if (away('bao', s)) return `The clerks posted a ration price on the Tally House door. By the end of the shift, eight units of food had bought ${numW(n)} parts of hoarded scrap out of the bunks.`;
+      trust('bao', 2, 'traded through the Tally House'); return `Eight units of food went out the side door. ${NumW(n)} parts came in the front.`;
     }
   },
   clinic: {
@@ -1718,7 +1771,9 @@ function firstReport() {
   S.report.push({ k: 'info', who: 'patience', text: `Stores stand at ${Math.round(S.food)}. The Racks grow ${Math.round(e.foodProd)} a span and the colony eats ${Math.round(e.foodUse)}.` });
   S.report.push({ k: 'info', who: 'patience', text: `Reserve power is ${Math.round(S.energy)} of ${S.cap}. The Hearth is at ${S.sites.hearth.integ}% integrity and weeping coolant.` });
   S.report.push({ k: 'info', text: 'Each member of the council has put one ask to you. They are listed under Council, and they will remember what you do about them.' });
-  S.report.push({ k: 'info', text: `You have ${numW(crews())} work crews to direct each span. Pick a site on the map to give one an order.` });
+  { const extra = modAdd(S, 'crew'), d = S.mods.find(m => m.id === 'inh_crew');
+    S.report.push({ k: 'info', text: extra && d ? `You have ${numW(crews())} work crews to direct each span through span ${d.until}, then ${numW(crews() - extra)}. Pick a site on the map to give one an order.`
+      : `You have ${numW(crews())} work crews to direct each span. Pick a site on the map to give one an order.` }); }
   S.report.push({ k: 'info', text: 'The Guide tab explains the screen, a span and every control. Restart is at the top right.' });
 }
 
@@ -5939,25 +5994,25 @@ function guideHTML() {
 
   const orders = `<p>You have two work crews a span. A third comes when 360 or more colonists are awake, and another while shifts are long. Orders can be given only when the story panel says “The span is yours,” and that panel lists them: pick a site, then an order. The site box under the map has the same orders. ${show('map', 'the map')}</p>
   <p class="eyebrow">Repairs</p>
-  <ul class="g-orders"><li><b>Repair a site</b> ${cost('8 parts')} Restores 30% integrity at the Racks, the Hearth, the Mirror Field, the Ice Works or the vault seals at the Wreck.</li></ul>
+  <ul class="g-orders"><li><b>Repair a site</b> ${cost(repairCost() + ' parts')} Restores ${repairPct()}% integrity at the Racks, the Hearth, the Mirror Field, the Ice Works or the vault seals at the Wreck.</li></ul>
   <p class="eyebrow">The Racks</p>
   <ul class="g-orders"><li><b>Add a tier</b> ${cost('22 parts')} More food every span, up to level 4. The lamps draw 5 more power.</li></ul>
   <p class="eyebrow">The Hearth</p>
-  <ul class="g-orders"><li><b>Refit the core</b> ${cost('28 parts')} Level 3: about a third more power, in light or dark.</li><li><b>Build storage cells</b> ${cost('16 parts')} The reserve can hold 40 more. Twice at most.</li></ul>
+  <ul class="g-orders"><li><b>Refit the core</b> ${cost('28 parts')} Level 3: about a third more power, in light or dark.</li><li><b>Build storage cells</b> ${cost('16 parts')} The reserve can hold 40 more. ${cellsMax() > 2 ? NumW(cellsMax()) + ' times' : 'Twice'} at most.</li></ul>
   <p class="eyebrow">Mirror Field</p>
   <ul class="g-orders"><li><b>Raise more mirrors</b> ${cost('16 parts')} More power while there is light. Not after span ${sp(16) - 1}.</li></ul>
   <p class="eyebrow">The Wreck</p>
-  <ul class="g-orders"><li><b>Send a salvage crew</b> ${cost('free')} Brings back 22 to 30 parts. Now and then someone does not come back.</li><li><b>Wake a cohort of ${COHORT}</b> ${cost('free')} More hands and more mouths. Morale +3.</li></ul>
+  <ul class="g-orders"><li><b>Send a salvage crew</b> ${cost('free')} Brings back ${salvRange().join(' to ')} parts. Now and then someone does not come back.</li><li><b>Wake a cohort of ${COHORT}</b> ${cost('free')} More hands and more mouths. Morale +3.</li></ul>
   <p class="eyebrow">The Keel</p>
   <ul class="g-orders"><li><b>Open the floor of the Commons</b> ${cost('free')} Morale +3. Every other span.</li><li><b>Seal and lag the dormitories</b> ${cost('16 parts')} Cuts the heating load in the Dimming.</li></ul>
   <p class="eyebrow">Tally House and Infirmary</p>
-  <ul class="g-orders"><li><b>Trade</b> ${cost('10 parts')} for 5 to 11 food, at Bao’s price for the span, or ${cost('8 food')} for 9 parts. Food for parts stays open without Bao.</li><li><b>Run screening rounds</b> ${cost('4 parts')} Softens sickness for five spans.</li></ul>
+  <ul class="g-orders"><li><b>Trade</b> ${cost('10 parts')} for 5 to 11 food, at Bao’s price for the span, or ${cost('8 food')} for ${tradeParts()} parts. Food for parts stays open without Bao.</li><li><b>Run screening rounds</b> ${cost('4 parts')} Softens sickness for five spans.</li></ul>
   <p class="eyebrow">Great works</p>
   <ul class="g-orders"><li><b>The Spire, the Hollows, duskbloom beds</b> ${cost('24, 20 or 14 parts a stage')} Three stages each. They unlock through the story, at Signal Ridge and at two sites the colony has yet to find.</li></ul>
   <p class="eyebrow">Projects</p>
   <ul class="g-orders">${Object.keys(PROJECTS).map(id => { const d = PROJECTS[id]; return `<li><b>${d.name}</b> ${cost(d.step + ' parts a step')} ${d.gain} ${NumW(d.need)} steps, one crew each.</li>`; }).join('')}</ul>
   <p class="g-note">A project pays off only when its last step is done. The steps can be spread over as many spans as you like, as long as the light lasts for the one that needs it.</p>
-  <p class="g-note">The stores keep ${FOOD_KEEP} food. A fifth of anything above that spoils each span, so grow for the dark rather than hoard for it. A site at half integrity gives 70% of its output, and every site wears a little each span. With the Ice Works under 50%, water runs short and the Racks and the Hearth drop to 85%. With the vault seals under 40%, sleepers start to die.</p>`;
+  <p class="g-note">The stores keep ${foodKeep()} food${S && foodKeep() > FOOD_KEEP ? ', with what earlier terms left you' : ''}. ${spoilShare().replace(/^./, c => c.toUpperCase())} of anything above that spoils each span, so grow for the dark rather than hoard for it. A site at half integrity gives 70% of its output, and every site wears a little each span. With the Ice Works under 50%, water runs short and the Racks and the Hearth drop to 85%. With the vault seals under 40%, sleepers start to die.</p>`;
 
   const gauges = `<ul>
     <li><b>Food.</b> Stores, the change each span, and how many spans the stores last at that rate. It reads Low under 6 spans and Critical under 3. With empty stores, people die of hunger every span.</li>
@@ -6028,15 +6083,15 @@ function guideHTML() {
   const inherit = `<p>Every term after your first starts a little stronger, if you leave it something.</p>
   <ul>
     <li><b>What passes on.</b> When a term ends, the food, parts and power left in store pass to the governors woken after you. A term that reaches first light passes on all of it. A term cut short passes on a share: ${/^(eight|eleven)/.test(numW(LAST_SPAN)) ? 'an' : 'a'} ${ordW(LAST_SPAN)} for each span it lasted, so half after span ${Math.round(LAST_SPAN / 2)}. A term abandoned with Restart passes on nothing.</li>
-    <li><b>Spending it.</b> On the ending screen, or under “The inheritance” on the title screen. Each advantage is bought with the stock it builds on. Rank 2 costs twice what rank 1 did, and rank 3 three times. Whatever you do not spend is kept for later.</li>
-    <li><b>When they apply.</b> They are permanent. Every term you begin afterward starts with them, and a term already under way keeps what it began with. Day one of the journal lists what a term inherited. Lasting effects, like hardier strains in the Racks, are listed under Threads, in effect.</li>
+    <li><b>Spending it.</b> On the ending screen, or under “The inheritance” on the title screen. Each advantage is bought with the stock it builds on. Each rank costs more than the one before it, and the shop shows the price of the next. Some of the higher ranks also take a second kind of stock. Whatever you do not spend is kept for later.</li>
+    <li><b>When they apply.</b> They are permanent. Every term you begin afterward starts with them, except at hardship ${ROMAN[BARE]}, and a term already under way keeps what it began with. Day one of the journal lists what a term inherited. Lasting effects, like hardier strains in the Racks, are listed under Threads, in effect.</li>
     <li>Holding stock back at the end of a term is a choice like any other: what you bank for the next governor, this colony does not get.</li>
     <li><b>Hardship.</b> A term that reaches first light opens a harder one, chosen on the title screen. Each level keeps the rules below it and adds its own, and what a harder term leaves passes on ${Math.round(HARD_PAY * 100)}% larger for each level.</li>
   </ul>
   <p class="eyebrow">Hardship</p>
   <ul class="g-orders">${HARD.map((h, i) => `<li><b>${ROMAN[i + 1]}. ${h.name}</b> ${h.say}</li>`).join('')}</ul>
   <p class="eyebrow">The advantages, at rank 1</p>
-  <ul class="g-orders">${PERKS.map(p => `<li><b>${p.name}</b> ${cost(stockText(p.cost))} ${p.say(1)} ${p.max > 1 ? `Up to ${p.max} ranks.` : 'One rank.'}</li>`).join('')}</ul>`;
+  ${PERK_GROUPS.map(([res, head]) => `<p class="g-note">${head}</p><ul class="g-orders">${PERKS.filter(p => p.res === res).map(p => `<li><b>${p.name}</b> ${cost(stockText(perkCost(p, 1)))} ${p.say(1)} ${p.max > 1 ? `Up to ${numW(p.max)} ranks.` : 'One rank.'}</li>`).join('')}</ul>`).join('')}`;
 
   const live = S && S.phase !== 'ended';
   const reset = `<ul>
@@ -6546,19 +6601,24 @@ function readCode(text) {
   } catch (e) { return null; }
 }
 const B32 = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
-/* Field widths in bits. PCODE3 is the code written now, 40 characters: banked stock up to 4095 food, 2047 parts and
-   2047 power (every rank together costs 2625 food, 390 parts and 1575 power), terms played up to 15, then the latest
-   term in brief: te how it stands (0 under way, 1-14 the ending in ENDING_ORDER, 15 given up), tn the span it reached
-   (0: no term on record), th its hardship, tl and tz its spans of light and dark above the least a term draws (7 and 3:
-   a term from before terms drew their length), to one bit for each of spans 1-40 that saw a work order, tk orders,
-   td decisions, tm minutes of play, tf/tp/tw food, parts and power in store. Every figure is floored, then clamped to
-   its width. PCODE (20 characters) and PCODE2 (40, with stock up to 8191 and no shape) are older codes, read only. */
+/* Field widths in bits. PCODE4 is the code written now, 50 characters, version 0: the endings, the hardship opened,
+   the ranks bought (mixed radix over PERK_RADIX4, under 2^50), banked stock up to 32767 food, 8191 parts and 32767
+   power (see PERKS for what every rank costs), terms played up to 511, then the latest term in brief: te how it stands
+   (0 under way, 1-14 the ending in ENDING_ORDER, 15 given up), tn the span it reached (0: no term on record), th its
+   hardship, tl and tz its spans of light and dark above the least a term draws (7 and 3: a term from before terms drew
+   their length), to one bit for each of spans 1-40 that saw a work order, tk orders, td decisions, tm minutes of play,
+   tf/tp/tw food, parts and power in store. Every figure is floored, then clamped to its width.
+   Older codes, read only, all packed with PERK_RADIX1 in 16 bits: PCODE3 (40 characters, version 3: stock up to 4095
+   food, 2047 parts and 2047 power, 15 terms, 9 bits each for food, parts and power in store), PCODE2 (40, version 2,
+   stock up to 8191, no shape) and PCODE (20, version 1, no brief). */
 const PCODE = [['v', 2], ['end', 14], ['hard', 3], ['perks', 16], ['food', 15], ['parts', 15], ['energy', 15]], PCODE_SUM = 20;
 const PCODE2 = [['v', 2], ['end', 14], ['hard', 3], ['perks', 16], ['food', 13], ['parts', 13], ['energy', 13], ['runs', 4],
   ['te', 4], ['tn', 6], ['th', 3], ['to', 40], ['tk', 7], ['td', 8], ['tm', 8], ['tf', 9], ['tp', 9], ['tw', 8]];
 const PCODE3 = [['v', 2], ['end', 14], ['hard', 3], ['perks', 16], ['food', 12], ['parts', 11], ['energy', 11], ['runs', 4],
   ['te', 4], ['tn', 6], ['th', 3], ['tl', 3], ['tz', 2], ['to', 40], ['tk', 7], ['td', 8], ['tm', 8], ['tf', 9], ['tp', 9], ['tw', 8]];
-const PCODES = { 1: PCODE, 2: PCODE2, 3: PCODE3 };
+const PCODE4 = [['v', 2], ['end', 14], ['hard', 3], ['perks', 50], ['food', 15], ['parts', 13], ['energy', 15], ['runs', 9],
+  ['te', 4], ['tn', 6], ['th', 3], ['tl', 3], ['tz', 2], ['to', 40], ['tk', 7], ['td', 8], ['tm', 8], ['tf', 10], ['tp', 9], ['tw', 9]];
+const PCODES = { 0: PCODE4, 1: PCODE, 2: PCODE2, 3: PCODE3 }, PCODE_LEN = new Map([[PCODE, 20], [PCODE2, 40], [PCODE3, 40], [PCODE4, 50]]);
 /* A term in brief, kept in meta.last when a term ends or is given up, so the code still has it after the save is gone.
    Minutes count the gaps between the play clock's stamps, each gap at most five (term_report.py reads breaks the same way). */
 function termNote(s, quit) {
@@ -6580,9 +6640,10 @@ function pcodeSum(bits) {   /* FNV-1a over the field bits, folded to 20 bits */
   return ((h >>> 0) ^ (h >>> 20)) & 0xFFFFF;
 }
 function progressCode(m, t) {
-  const v = { v: 3, end: 0, hard: m.hard, perks: 0, runs: m.runs, tl: 7, tz: 3 }, bits = [];
+  const v = { v: 0, end: 0, hard: m.hard, perks: 0, runs: m.runs, tl: 7, tz: 3 }, bits = [];
   ENDING_ORDER.forEach((id, i) => { if (m.endings[id]) v.end += 2 ** i; });
-  for (let i = PERKS.length - 1; i >= 0; i--) v.perks = v.perks * (PERKS[i].max + 1) + (m.perks[PERKS[i].id] || 0);   /* mixed radix: 55,296 combinations */
+  /* mixed radix, about 7.4e14 combinations: every step stays an exact integer, well under 2^53 */
+  for (let i = PERK_RADIX4.length - 1; i >= 0; i--) { const [id, max] = PERK_RADIX4[i]; v.perks = v.perks * (max + 1) + clamp(m.perks[id] || 0, 0, max); }
   for (const k of BANK) v[k] = m.earned[k];
   if (t) {
     Object.assign(v, { te: t.e, tn: t.n, th: t.h, tk: t.k, td: t.d, tm: t.m, tf: t.f, tp: t.p, tw: t.w, to: 0 });
@@ -6590,7 +6651,7 @@ function progressCode(m, t) {
     const l = t.l - LIGHT_SPANS[0], z = t.z - DARK_SPANS[0];
     if (Number.isInteger(l) && Number.isInteger(z) && l >= 0 && l < 7 && z >= 0 && z < 3 && t.l <= LIGHT_SPANS[1] && t.z <= DARK_SPANS[1]) Object.assign(v, { tl: l, tz: z });
   }
-  for (const [k, w] of PCODE3) { const x = clamp(Math.floor(+v[k]) || 0, 0, 2 ** w - 1); for (let i = w - 1; i >= 0; i--) bits.push(Math.floor(x / 2 ** i) % 2); }
+  for (const [k, w] of PCODE4) { const x = clamp(Math.floor(+v[k]) || 0, 0, 2 ** w - 1); for (let i = w - 1; i >= 0; i--) bits.push(Math.floor(x / 2 ** i) % 2); }
   const sum = pcodeSum(bits);
   for (let i = PCODE_SUM - 1; i >= 0; i--) bits.push((sum >>> i) & 1);
   let out = '';
@@ -6598,15 +6659,16 @@ function progressCode(m, t) {
   return out;
 }
 /* Case, spaces and dashes don't matter, and I, L and O read as 1, 1 and 0. Returns { m } for useCode(), plus t, the
-   latest term in brief, from a 40-character code (null when it had no term on record; its light and dark are null when
-   the code or the term came before terms drew their length); or null if the code is bad. */
+   latest term in brief, from a 40- or 50-character code (null when it had no term on record; its light and dark are
+   null when the code or the term came before terms drew their length), and ver, the code's version (1-4); or null if
+   the code is bad. */
 function readProgress(text) {
   const t = String(text || '').toUpperCase().replace(/[\s-]+/g, '').replace(/[IL]/g, '1').replace(/O/g, '0');
-  if ((t.length !== 20 && t.length !== 40) || /[^0-9A-HJKMNP-TV-Z]/.test(t)) return null;
+  if (![20, 40, 50].includes(t.length) || /[^0-9A-HJKMNP-TV-Z]/.test(t)) return null;
   const bits = [], v = {};
   for (const c of t) { const n = B32.indexOf(c); for (let i = 4; i >= 0; i--) bits.push((n >> i) & 1); }
   const F = PCODES[bits[0] * 2 + bits[1]];   /* the version, the first two bits */
-  if (!F || (F === PCODE) !== (t.length === 20)) return null;
+  if (PCODE_LEN.get(F) !== t.length) return null;
   let p = 0;
   for (const [k, w] of F) { let x = 0; for (let i = 0; i < w; i++) x = x * 2 + bits[p++]; v[k] = x; }
   let sum = 0;
@@ -6615,17 +6677,17 @@ function readProgress(text) {
   const endings = {}, perks = {};
   ENDING_ORDER.forEach((id, i) => { if (Math.floor(v.end / 2 ** i) % 2) endings[id] = true; });
   let q = v.perks;
-  for (const d of PERKS) { const r = q % (d.max + 1); q = Math.floor(q / (d.max + 1)); if (r) perks[d.id] = r; }
+  for (const [id, max] of F === PCODE4 ? PERK_RADIX4 : PERK_RADIX1) { const r = q % (max + 1); q = Math.floor(q / (max + 1)); if (r) perks[id] = r; }
   if (q) return null;
-  const m = { endings, earned: { food: v.food, parts: v.parts, energy: v.energy }, perks, hard: v.hard, pv: 2 };
-  if (F === PCODE) return { m };
+  const m = { endings, earned: { food: v.food, parts: v.parts, energy: v.energy }, perks, hard: v.hard, pv: 2 }, ver = v.v || 4;
+  if (F === PCODE) return { m, ver };
   if (v.th > HARD.length) return null;
   m.runs = v.runs;
   const spans = [];
   for (let i = 0; i < 40; i++) if (Math.floor(v.to / 2 ** i) % 2) spans.push(i + 1);
-  const drawn = F === PCODE3 && v.tl < 7 && v.tz < 3, light = drawn ? LIGHT_SPANS[0] + v.tl : null, dark = drawn ? DARK_SPANS[0] + v.tz : null;
+  const drawn = (F === PCODE3 || F === PCODE4) && v.tl < 7 && v.tz < 3, light = drawn ? LIGHT_SPANS[0] + v.tl : null, dark = drawn ? DARK_SPANS[0] + v.tz : null;
   if (drawn && (light > LIGHT_SPANS[1] || dark > DARK_SPANS[1])) return null;
-  return { m, t: v.tn ? { light, dark, state: v.te === 0 ? 'under way' : v.te === 15 ? 'given up' : 'ended', ending: v.te >= 1 && v.te <= 14 ? ENDING_ORDER[v.te - 1] : null,
+  return { m, ver, t: v.tn ? { light, dark, state: v.te === 0 ? 'under way' : v.te === 15 ? 'given up' : 'ended', ending: v.te >= 1 && v.te <= 14 ? ENDING_ORDER[v.te - 1] : null,
     span: v.tn, hard: v.th, orderSpans: spans, orders: v.tk, decisions: v.td, minutes: v.tm, food: v.tf, parts: v.tp, energy: v.tw } : null };
 }
 function useCode(o) {
@@ -6645,7 +6707,7 @@ function useCode(o) {
 }
 function xferHTML() {
   const msg = UI.xferMsg ? `<span class="hint" role="status">${esc(UI.xferMsg)}</span>` : '';
-  if (UI.xfer === 'out') return `<div class="xfer"><label class="eyebrow" for="xfer-code">Your progress code</label><textarea id="xfer-code" class="pcode" readonly rows="2" spellcheck="false">${esc(UI.xferCode.slice(0, 20) + '\n' + UI.xferCode.slice(20))}</textarea><div class="actions"><button class="btn small" data-act="xferclose">Done</button>${msg}</div></div>`;
+  if (UI.xfer === 'out') return `<div class="xfer"><label class="eyebrow" for="xfer-code">Your progress code</label><textarea id="xfer-code" class="pcode" readonly rows="2" spellcheck="false">${esc(UI.xferCode.slice(0, UI.xferCode.length / 2) + '\n' + UI.xferCode.slice(UI.xferCode.length / 2))}</textarea><div class="actions"><button class="btn small" data-act="xferclose">Done</button>${msg}</div></div>`;
   if (UI.xfer === 'full') return `<div class="xfer"><label class="eyebrow" for="xfer-code">The full term</label><p>Every choice and every span of this term, for a bug report or a playtest. It also loads on another device.</p><textarea id="xfer-code" readonly spellcheck="false">${esc(UI.xferCode)}</textarea><div class="actions"><button class="btn small" data-act="xferclose">Done</button>${msg}</div></div>`;
   if (UI.xfer === 'in') return `<div class="xfer"><label class="eyebrow" for="xfer-code">Enter a code</label><p>A progress code adds its endings, advantages and hardship to what is here, and banked stock takes the larger figure. An older long save code also replaces any term saved here.</p><input id="xfer-code" class="pcode" spellcheck="false" autocomplete="off" autocapitalize="characters" value="${esc(UI.xferDraft)}"><div class="actions"><button class="btn small primary" data-act="xferload">Load it</button><button class="btn small" data-act="xferclose">Cancel</button>${msg}</div></div>`;
   const m = loadMeta(), any = Object.keys(m.endings).length || hasInheritance(m) || m.hard > 0, sv = loadSave();
@@ -6657,12 +6719,13 @@ function xferHTML() {
 const hasInheritance = m => Object.keys(m.perks).length > 0 || BANK.some(k => m.earned[k] > 0);
 const listAnd = a => a.length > 1 ? a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1] : a.join('');
 const stockText = o => listAnd(BANK.filter(k => o[k]).map(k => o[k] + ' ' + RNAME[k]));
-function freshPreview() { const m = loadMeta(); PREVIEW = newState('', 1); PREVIEW.hard = hardPick(m); harden(PREVIEW); inherit(PREVIEW, m.perks); } /* the title screen's gauges show what the next term starts with */
+function freshPreview() { const m = loadMeta(); PREVIEW = newState('', 1); PREVIEW.hard = hardPick(m); harden(PREVIEW); if (!bare(PREVIEW)) inherit(PREVIEW, m.perks); } /* the title screen's gauges show what the next term starts with */
+const PERK_GROUPS = [['food', 'Food and the stores'], ['parts', 'Parts and repairs'], ['energy', 'Power'], ['mixed', 'People']];
 function shopHTML() {
   const m = loadMeta(), b = bankOf(m);
   let h = `<div class="inh-bank"><span class="eyebrow">To spend</span>${BANK.map(k => `<span class="fx">${ico(RICON[k])}${Math.max(0, b[k])} ${RNAME[k]}</span>`).join('')}</div>`;
   if (UI.perkMsg) h += `<p class="inh-msg" id="perk-msg" role="status" tabindex="-1">${esc(UI.perkMsg)}</p>`;
-  return h + `<ul class="perks">` + PERKS.map(p => {
+  return h + PERK_GROUPS.map(([res, head]) => `<p class="eyebrow pk-g">${head}</p><ul class="perks">` + PERKS.filter(p => p.res === res).map(p => {
     const n = m.perks[p.id] || 0, full = n >= p.max, c = full ? null : perkCost(p, n + 1), ok = !full && BANK.every(k => !c[k] || b[k] >= c[k]);
     const pips = p.max > 1 ? `<span class="pips" role="img" aria-label="Rank ${n} of ${p.max}">${'<i class="on"></i>'.repeat(n)}${'<i></i>'.repeat(p.max - n)}</span>` : '';
     const buy = full ? `<span class="pill kept"><span class="dot"></span>${p.max > 1 ? 'Every rank bought' : 'Bought'}</span>`
@@ -6670,13 +6733,13 @@ function shopHTML() {
         `<button class="btn small" data-act="perk" data-id="${p.id}" aria-label="Buy ${esc(p.name)}${p.max > 1 ? ', rank ' + (n + 1) : ''}, for ${esc(stockText(c))}"${ok ? '' : ' disabled'}>Buy</button>`;
     /* Unbought or part-bought, the line says what the next rank gives; "Now" says what a term starts with today. */
     return `<li class="perk"><div class="pk-t"><b>${esc(p.name)}</b>${pips}</div><p class="pk-d">${esc(p.say(full ? n : n + 1))}${n && !full ? `<span class="pk-now">Now: ${esc(p.got(n))}.</span>` : ''}</p><div class="pk-buy">${buy}</div></li>`;
-  }).join('') + `</ul>`;
+  }).join('') + `</ul>`).join('');
 }
 const xferShut = () => { UI.xfer = null; UI.xferMsg = ''; UI.xferDraft = ''; };
 /* The progress code, and the finished term whole. Waking another governor clears the term, so this is the last place to copy it. */
 function endXferHTML() {
   if (UI.xfer === 'out' || UI.xfer === 'full') return xferHTML();
-  return `<div class="xfer"><span class="eyebrow">Progress code</span><p>Your endings, inheritance and hardship in forty characters, to carry to another browser or device. It also notes this term in brief, for a playtest report.</p><div class="actions"><button class="btn small" data-act="xferout">Copy progress code</button><button class="textlink" data-act="xferfull">Copy the full term</button></div></div>`;
+  return `<div class="xfer"><span class="eyebrow">Progress code</span><p>Your endings, inheritance and hardship in fifty characters, to carry to another browser or device. It also notes this term in brief, for a playtest report.</p><div class="actions"><button class="btn small" data-act="xferout">Copy progress code</button><button class="textlink" data-act="xferfull">Copy the full term</button></div></div>`;
 }
 function leaveHTML() {
   /* S.left already includes the hardship bonus, so the store itself is read from S, and the bonus is named apart. */
@@ -6927,7 +6990,7 @@ function act(a, d) {
     case 'xferin': UI.xfer = 'in'; UI.xferMsg = ''; UI.xferDraft = ''; break;
     case 'xferload': {
       const v = ($('#xfer-code') || {}).value || '', o = readProgress(v) || readCode(v);
-      if (!o) { UI.xferDraft = v; UI.xferMsg = /HALFLIGHT1:/i.test(v) ? 'That code could not be read. Check that all of it was copied.' : 'That code could not be read. A progress code is 40 letters and numbers (20 in older ones); check each one.'; break; }
+      if (!o) { UI.xferDraft = v; UI.xferMsg = /HALFLIGHT1:/i.test(v) ? 'That code could not be read. Check that all of it was copied.' : 'That code could not be read. A progress code is 50 letters and numbers (40 or 20 in older ones); check each one.'; break; }
       UI.xfer = null; UI.xferDraft = ''; UI.confirmBegin = false; UI.xferMsg = useCode(o); freshPreview(); top = true; break;
     }
     case 'xferclose': xferShut(); break;
