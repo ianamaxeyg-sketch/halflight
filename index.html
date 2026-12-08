@@ -1694,7 +1694,7 @@ const PROJECTS = {
     done: () => flag('iceroad'), fin: 'The haul road is graded from end to end. Sledges run down it at a walk, and the cut stops shaking itself apart.' },
   salvage_rail: { site: 'wreck', name: 'Lay a rail into the debris field', noun: 'the salvage rail', need: 3, step: 8, gain: 'Salvage crews bring back a third more, and 60 more parts come within reach.', tags: { market: 1 }, trust: { bao: 2 }, memo: 'laid a rail into the debris field',
     steps: ['The first rails are spiked down along the hull.', 'The rail reaches the far side of the cargo ring.'],
-    done: s => { flag('rail'); s.salvage += 60; }, fin: 'The rail is finished. A flatcar runs on it into parts of the field nobody could carry anything out of before.' },
+    done: s => { flag('rail'); s.salvage += 60; }, fin: s => `The rail is finished. A flatcar runs on it into parts of the field nobody could carry anything out of before. About ${s.salvage} parts are left in the field now, 60 more than before, and each salvage crew brings back ${salvRange(s).join(' to ')}.` },
   sun_track: { site: 'mirror', name: 'Fit automatic tracking to the whole field', noun: 'the automatic tracking', need: 3, step: 10, gain: 'The Mirror Field gives 20% more while the light lasts.', tags: { wrights: 1 }, trust: { reyes: 1 }, memo: 'fitted automatic tracking to the Mirror Field',
     can: s => s.turn < sp(16) || 'No light left to track',
     steps: ['The first rank of heliostats follows the sun on its own.', 'Two ranks track. The third is waiting on bearings.'],
@@ -1721,7 +1721,7 @@ for (const id in PROJECTS) {
     run: s => {
       s.proj = s.proj || {};
       const n = s.proj[id] = prog(s, id) + 1;
-      if (n >= d.need) { d.done(s); return d.fin; }
+      if (n >= d.need) { d.done(s); return typeof d.fin === 'function' ? d.fin(s) : d.fin; }
       return `${d.steps[n - 1]} Step ${n} of ${d.need}.`;
     }
   };
