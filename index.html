@@ -1172,11 +1172,16 @@ function issue(id) {
 /* ---------- endings ---------- */
 function decideEnding() {
   const f = S.flags, st = S.sites, a = S.axes, c = [];
+  /* A ship asked to take the colony off outranks what it built. One invited to join comes to stay and settles into
+     whatever the colony became: it counts 3, under Hearthdeep, the Garden, Two Fires and the Charter (each says she
+     is coming), and costs Hearthdeep and the Garden nothing. (Before 2026-12-08 both counted 5.5; with the
+     advantages' parts the Spire was nearly free, and The Answered Light took about half of all endings.) */
+  const away = f.mercy_coming && f.mercy !== 'join';
   if (f.long_sleep) return 'long_sleep';
   if (f.mercy === 'warned') c.push(['warning', 7]);
-  if (f.mercy_coming) c.push(['answered', 5.5 + (a.horizon < 0 ? 1 : 0)]);
-  if (f.doctrine === 'hollows' && st.hollows.stage >= 2) c.push(['hearthdeep', 4 + st.hollows.stage - (f.mercy_coming ? 2 : 0)]);
-  if (st.flats.stage >= 2 && (f.dusk === 'approved' || f.dusk === 'mandated')) c.push(['garden', 3 + st.flats.stage + (f.doctrine === 'dusk' ? 2 : 0) - (f.mercy_coming ? 2 : 0)]);
+  if (f.mercy_coming) c.push(['answered', away ? 5.5 + (a.horizon < 0 ? 1 : 0) : 3]);
+  if (f.doctrine === 'hollows' && st.hollows.stage >= 2) c.push(['hearthdeep', 4 + st.hollows.stage - (away ? 2 : 0)]);
+  if (st.flats.stage >= 2 && (f.dusk === 'approved' || f.dusk === 'mandated')) c.push(['garden', 3 + st.flats.stage + (f.doctrine === 'dusk' ? 2 : 0) - (away ? 2 : 0)]);
   if (f.two_fires) c.push(['two_fires', 3.6]);
   if ((f.assembly || f.pledged) && a.rule >= 3) c.push(['charter', 3.2]);
   if (a.rule <= -5 || f.martial || f.usurper) c.push(['iron', 2.8]);
@@ -2632,7 +2637,7 @@ Object.assign(EVENTS, {
         out: `Reyes sends it. The Spire hums, a note you feel in your back teeth, and four seconds of Halflight go out into the dark at the speed of light. Then there is nothing to do but walk down the hill and wait.`
       },
       {
-        label: '“Come and join us. There is a world here.”', note: 'The burst drains 12 reserve power.', tags: { roots: 2, candor: 1 }, trust: { reyes: -3 }, log: 'hailed the Slow Mercy and invited her to settle',
+        label: '“Come and join us. There is a world here.”', note: 'The burst drains 12 reserve power. If she comes, she comes to stay, in whatever colony she finds.', tags: { roots: 2, candor: 1 }, trust: { reyes: -3 }, log: 'hailed the Slow Mercy and invited her to settle',
         run: () => { gain('energy', -12); flag('mercy', 'join'); later(2, { ev: 'mercy_reply', label: 'A reply from the Slow Mercy' }); },
         out: s => `Reyes’s hand stops over the key. “*Join* us,” he says. Then, slowly: “It gets her here. Fine. It gets her here.” He sends it. The Spire hums.` + (s.flags.two_fires ? `` : ` Hadley, at the edge of the crowd, takes his cap off.`)
       },
@@ -4149,7 +4154,7 @@ Object.assign(ENDINGS, {
       (s.chars.hadley.trust >= 50
         ? `Hadley drew the plan for the fourth gallery on your office wall${s.seen.hadley_went ? ', left-handed' : ''}, and argued with you about it for a year.`
         : `Hadley never quite said you were right to come. He just stopped going back to the ridge.`) + ` Eleven years from now the Dimming will return, and the people in the mountain will hardly notice.` + (s.flags.two_fires ? ` Hadley’s people were there first, and have not let anyone forget it.` : ``)
-    ]
+    ].concat(s.flags.mercy_coming && s.flags.mercy === 'join' ? [`The *Slow Mercy* is coming to stay. When she lands, her six hundred will walk the lamp line down from the ridge, and the colony has already begun cutting new galleries for them, deeper in, where it is warmest.`] : [])
   },
   garden: {
     title: 'The Dusk Garden', tone: 'win', kicker: 'The colony belongs to Hesper now.',
@@ -4179,7 +4184,9 @@ Object.assign(ENDINGS, {
       `${s.flags.assembly ? '' : 'The vote you signed for came within two spans of first light, as promised. '}The assembly meets on the first shift of every span, at the long table, under the Plate. It is slow, loud, and frequently wrong. It is also the first thing on Hesper that the colonists made on purpose.`,
       `The ration ledger is ${s.flags.ledger_open ? 'still nailed to the wall where you nailed it' : 'nailed to the wall'}. ${s.flags.martial ? 'The Watch still holds its emergency powers, and answers to a committee for them.' : 'The Watch answers to a committee.'} The charter office of Governor still exists; the assembly voted to keep it, by a margin that surprised you, and then voted to limit it to two terms.`,
       (s.chars.moreau.trust >= 50 ? `Moreau nominated you for the second.` : `Moreau ran against you for the second. It was close, and you shook hands afterward in front of everyone.`) +
-      ` ${s.flags.doctrine === 'hollows' ? 'No ship is coming, and the mountain is swept out and shut until the next dark.' : s.sites.hollows.stage >= 3 ? 'No ship is coming, and the halls under the mountain stand ready for a colony that stayed on the ridge.' : s.sites.hollows.stage >= 1 ? 'No ship is coming, and the mountain was only opened a little way.' : 'No ship is coming and no mountain was moved.'} There is only a narrow strip of dusk with a few hundred people in it who have decided, in the open, to stay alive together.`
+      (s.flags.mercy_coming && s.flags.mercy === 'join'
+        ? ` The *Slow Mercy* is coming to stay, and the assembly has already spent three sittings on where her six hundred will sit at the long table. ${s.flags.doctrine === 'hollows' ? 'The mountain is swept out and shut until the next dark.' : s.sites.hollows.stage >= 3 ? 'The halls under the mountain stand ready for whoever needs them.' : s.sites.hollows.stage >= 1 ? 'The mountain was only opened a little way.' : 'No mountain was moved.'} Until she lands there is only a narrow strip of dusk with a few hundred people in it who have decided, in the open, to stay alive together.`
+        : ` ${s.flags.doctrine === 'hollows' ? 'No ship is coming, and the mountain is swept out and shut until the next dark.' : s.sites.hollows.stage >= 3 ? 'No ship is coming, and the halls under the mountain stand ready for a colony that stayed on the ridge.' : s.sites.hollows.stage >= 1 ? 'No ship is coming, and the mountain was only opened a little way.' : 'No ship is coming and no mountain was moved.'} There is only a narrow strip of dusk with a few hundred people in it who have decided, in the open, to stay alive together.`)
     ]
   },
   iron: {
@@ -4196,7 +4203,7 @@ Object.assign(ENDINGS, {
       `From the lee wall of the Keel, on a clear shift, you can see it: one steady lamp, forty kilometres out across ${frostShelf(s)}, where there was never a light before.`,
       `${NumW(s.hollowsPop || 36)} people live at the Hollows now, by their own rules. They trade vent sulfur and cave fish for rack greens and machine parts, by sledge, once a span. The trade is fair. The two councils are polite.`,
       `It is not what the charter intended: one colony, one authority, one Plate. There are two Plates now. But on the night the ridge lost power for six hours, it was sledges from the Hollows that came up the lamp line with heat packs, unasked. You think, some shifts, that a people with two fires is harder to put out.`
-    ]
+    ].concat(s.flags.mercy_coming && s.flags.mercy === 'join' ? [`The *Slow Mercy* is coming to stay, and both councils have written to her. Each letter explains, politely and at length, why her six hundred should settle with them.`] : [])
   },
   embers: {
     title: 'Embers', tone: 'mixed', kicker: 'They lived. That is all, and it is not nothing.',
