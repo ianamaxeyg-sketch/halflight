@@ -1244,7 +1244,7 @@ function loadMeta() {
   try { m = JSON.parse(localStorage.getItem(META_KEY)); } catch (e) { /* ignore */ }
   m = Object.assign({ endings: {}, runs: 0 }, m && typeof m === 'object' ? m : {});
   if (!m.endings || typeof m.endings !== 'object') m.endings = {};
-  m.earned = cleanBank(m.earned); m.perks = cleanPerks(m.perks); /* drawn on screen, so only numbers and known ids get through */
+  m.earned = cleanBank(m.earned); m.lost = cleanBank(m.lost); m.perks = cleanPerks(m.perks); /* drawn on screen, so only numbers and known ids get through */
   m.hard = clamp(Math.floor(m.hard) || 0, 0, HARD.length); m.hardOn = hardPick(m);
   if (m.pv !== 2) { reprice(m.earned, m.perks); m.pv = 2; }
   return m;
@@ -1253,8 +1253,9 @@ function saveMeta(m) { try { localStorage.setItem(META_KEY, JSON.stringify(m)); 
 
 /* ---------- the inheritance: what a finished term leaves the terms after it ----------
    Food, parts and power left in store when a term ends are banked across terms (a term cut short banks a share) and
-   spent on advantages every later term starts with. Meta keeps everything ever banked (earned) and the ranks bought
-   (perks); what is left to spend is derived from the two, so merging save codes by maximum cannot mint stock. */
+   spent on advantages every later term starts with. Meta keeps everything ever banked (earned), the ranks bought
+   (perks) and everything forfeited when a term began (lost); what is left to spend is derived from the three, and all
+   three only grow, so merging save codes by maximum cannot mint stock. */
 const BANK = ['food', 'parts', 'energy'], CAP0 = 100;
 /* ---------- hardship: harder terms, opened by reaching first light ----------
    A term that reaches first light at hardship n opens n + 1 for every term after it. Each level keeps every rule
@@ -1267,7 +1268,7 @@ const HARD = [
   { name: 'Lean years', say: 'The Racks grow 12% less and the Hearth gives 8% less power, all term.' },
   { name: 'The long dark', say: 'In the Dimming, heating costs 75% more, not 30%. The debris field holds 60 fewer parts.' },
   /* Added 2026-12-03 with the larger inheritance, which makes VI a near-certain win once much of it is bought. */
-  { name: 'Bare hands', say: 'No advantage bought with the inheritance applies. What the term leaves still passes on.' }
+  { name: 'Bare hands', say: 'No advantage bought with the inheritance applies, and the stock left unspent is not touched. What the term leaves still passes on.' }
 ];
 const HARD_PAY = 0.15, ROMAN = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII'], BARE = 7;
 /* Hardship VII: the term starts with none of the advantages bought. */
@@ -1343,7 +1344,30 @@ function reprice(earned, perks) { for (const p of PERKS) if (p.cost0) for (let n
 function bankOf(m) {
   const o = Object.assign({}, m.earned);
   for (const p of PERKS) for (let n = 1; n <= (m.perks[p.id] || 0); n++) { const c = perkCost(p, n); for (const k in c) o[k] -= c[k]; }
+  if (m.lost) for (const k of BANK) o[k] -= m.lost[k] || 0;
   return o;
+}
+/* Use it or lose it (2026-12-08). Stock still unspent when a term begins is lost, except CARRY_PCT of each kind, at
+   most CARRY_CAP (half the starting stock), which that term starts with. Hardship VII, which takes no advantages,
+   leaves the bank alone. */
+const CARRY_PCT = 5, CARRY_CAP = { food: 32, parts: 13, energy: 20 };
+function carryOf(m) {
+  const b = bankOf(m), o = {};
+  for (const k of BANK) o[k] = Math.min(CARRY_CAP[k], Math.floor(Math.max(0, b[k]) * CARRY_PCT / 100));
+  return o;
+}
+/* Adds the carry-over to a new term's stores (power up to the reserve's cap). With spend, the whole unspent bank goes
+   into meta.lost: what it returns is what the term got. Null when nothing was unspent. */
+function carryInto(s, m, spend) {
+  const b = bankOf(m), c = carryOf(m), got = {};
+  if (!BANK.some(k => b[k] > 0)) return null;
+  for (const k of BANK) {
+    const was = s[k];
+    s[k] = k === 'energy' ? Math.max(was, Math.min(s.cap, was + c[k])) : was + c[k];
+    got[k] = s[k] - was;
+    if (spend) m.lost[k] += Math.max(0, b[k]);
+  }
+  return got;
 }
 function buyPerk(id) {
   const p = PERKS.find(x => x.id === id), m = loadMeta();
@@ -1366,12 +1390,16 @@ function inherit(s, perks) {
   for (const p of PERKS) { const n = Math.min(p.max, Math.floor(+perks[p.id] || 0)); if (n > 0) { p.apply(s, n); got.push({ res: p.res, text: p.got(n) }); } }
   return got;
 }
-/* The day-one journal line: one sentence for a few advantages, else one for each of the shop's groups. */
-function inheritLine(got) {
+/* The day-one journal line: one sentence for a few advantages, else one for each of the shop's groups, then what came
+   of the stock left unspent. */
+function inheritLine(got, carry) {
   const lead = 'The governors before you left this term ';
-  if (got.length <= 4) return lead + listAnd(got.map(g => g.text)) + '.';
-  return lead + pluralW(got.length, 'advantage') + '. ' + PERK_GROUPS.filter(([res]) => got.some(g => g.res === res))
-    .map(([res, head]) => `${head}: ${listAnd(got.filter(g => g.res === res).map(g => g.text))}.`).join(' ');
+  const t = !got.length ? '' : got.length <= 4 ? lead + listAnd(got.map(g => g.text)) + '.'
+    : lead + pluralW(got.length, 'advantage') + '. ' + PERK_GROUPS.filter(([res]) => got.some(g => g.res === res))
+      .map(([res, head]) => `${head}: ${listAnd(got.filter(g => g.res === res).map(g => g.text))}.`).join(' ');
+  if (!carry) return t;
+  const c = stockText(carry);
+  return (t ? t + ' ' : '') + (c ? `Of the stock they left unspent, ${c} came with this term, and the rest was lost.` : `The little stock they left unspent was lost.`);
 }
 
 function begin(name, seed, perks, hard) {
@@ -1382,7 +1410,10 @@ function begin(name, seed, perks, hard) {
   harden(S);
   if (S.hard) log('story', 'A harder mandate', `This term is played at hardship ${ROMAN[S.hard]}. ${HARD.slice(0, S.hard).map(h => h.say).join(' ')}`);
   const s0 = snap(), got = bare(S) ? [] : inherit(S, perks || m.perks);
-  if (got.length) log('story', 'What earlier terms left you', inheritLine(got), { d: diff(s0) });
+  /* Only a term begun on the player's own inheritance spends the bank; a harness that names its ranks leaves it be. */
+  const carry = perks == null && !bare(S) ? carryInto(S, m, true) : null;
+  if (carry) saveMeta(m);
+  if (got.length || carry) log('story', 'What earlier terms left you', inheritLine(got, carry), { d: diff(s0) });
   S.queue = ['i_wake', 'i_brief', 'i_keel', 'i_address'].map(id => ({ id }));
   nextUp();
   return S;
@@ -6090,7 +6121,7 @@ function guideHTML() {
   const inherit = `<p>Every term after your first starts a little stronger, if you leave it something.</p>
   <ul>
     <li><b>What passes on.</b> When a term ends, the food, parts and power left in store pass to the governors woken after you. A term that reaches first light passes on all of it. A term cut short passes on a share: ${/^(eight|eleven)/.test(numW(LAST_SPAN)) ? 'an' : 'a'} ${ordW(LAST_SPAN)} for each span it lasted, so half after span ${Math.round(LAST_SPAN / 2)}. A term abandoned with Restart passes on nothing.</li>
-    <li><b>Spending it.</b> On the ending screen, or under “The inheritance” on the title screen. Each advantage is bought with the stock it builds on. Each rank costs more than the one before it, and the shop shows the price of the next. Some of the higher ranks also take a second kind of stock. Whatever you do not spend is kept for later.</li>
+    <li><b>Spending it.</b> On the ending screen, or under “The inheritance” on the title screen. Each advantage is bought with the stock it builds on. Each rank costs more than the one before it, and the shop shows the price of the next. Some of the higher ranks also take a second kind of stock. Whatever is still unspent when you begin the next term is lost, except ${CARRY_PCT}% of each kind, at most ${stockText(CARRY_CAP)}, which that term starts with. At hardship ${ROMAN[BARE]} the bank is left alone.</li>
     <li><b>When they apply.</b> They are permanent. Every term you begin afterward starts with them, except at hardship ${ROMAN[BARE]}, and a term already under way keeps what it began with. Day one of the journal lists what a term inherited. Lasting effects, like hardier strains in the Racks, are listed under Threads, in effect.</li>
     <li>Holding stock back at the end of a term is a choice like any other: what you bank for the next governor, this colony does not get.</li>
     <li><b>Hardship.</b> A term that reaches first light opens a harder one, chosen on the title screen. Each level keeps the rules below it and adds its own, and what a harder term leaves passes on ${Math.round(HARD_PAY * 100)}% larger for each level.</li>
@@ -6608,7 +6639,10 @@ function readCode(text) {
   } catch (e) { return null; }
 }
 const B32 = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
-/* Field widths in bits. PCODE4 is the code written now, 50 characters, version 0: the endings, the hardship opened,
+/* Field widths in bits. PCODE5 is the code written now, 60 characters, version 0, told from PCODE4 by its length
+   (the two version bits are all taken): as PCODE4, but banked stock up to 65535 food, 32767 parts and 65535 power,
+   and after it the stock forfeited when terms began (meta.lost, 2026-12-08) up to 65535 food, 32767 parts and 32767
+   power. PCODE4 (50 characters, version 0, read only): the endings, the hardship opened,
    the ranks bought (mixed radix over PERK_RADIX4, under 2^50), banked stock up to 32767 food, 8191 parts and 32767
    power (see PERKS for what every rank costs), terms played up to 511, then the latest term in brief: te how it stands
    (0 under way, 1-14 the ending in ENDING_ORDER, 15 given up), tn the span it reached (0: no term on record), th its
@@ -6625,7 +6659,9 @@ const PCODE3 = [['v', 2], ['end', 14], ['hard', 3], ['perks', 16], ['food', 12],
   ['te', 4], ['tn', 6], ['th', 3], ['tl', 3], ['tz', 2], ['to', 40], ['tk', 7], ['td', 8], ['tm', 8], ['tf', 9], ['tp', 9], ['tw', 8]];
 const PCODE4 = [['v', 2], ['end', 14], ['hard', 3], ['perks', 50], ['food', 15], ['parts', 13], ['energy', 15], ['runs', 9],
   ['te', 4], ['tn', 6], ['th', 3], ['tl', 3], ['tz', 2], ['to', 40], ['tk', 7], ['td', 8], ['tm', 8], ['tf', 10], ['tp', 9], ['tw', 9]];
-const PCODES = { 0: PCODE4, 1: PCODE, 2: PCODE2, 3: PCODE3 }, PCODE_LEN = new Map([[PCODE, 20], [PCODE2, 40], [PCODE3, 40], [PCODE4, 50]]);
+const PCODE5 = [['v', 2], ['end', 14], ['hard', 3], ['perks', 50], ['food', 16], ['parts', 15], ['energy', 16], ['lfood', 16], ['lparts', 15], ['lenergy', 15], ['runs', 9],
+  ['te', 4], ['tn', 6], ['th', 3], ['tl', 3], ['tz', 2], ['to', 40], ['tk', 7], ['td', 8], ['tm', 8], ['tf', 10], ['tp', 9], ['tw', 9]];
+const PCODES = { 0: PCODE4, 1: PCODE, 2: PCODE2, 3: PCODE3 }, PCODE_LEN = new Map([[PCODE, 20], [PCODE2, 40], [PCODE3, 40], [PCODE4, 50], [PCODE5, 60]]);
 /* A term in brief, kept in meta.last when a term ends or is given up, so the code still has it after the save is gone.
    Minutes count the gaps between the play clock's stamps, each gap at most five (term_report.py reads breaks the same way). */
 function termNote(s, quit) {
@@ -6651,14 +6687,14 @@ function progressCode(m, t) {
   ENDING_ORDER.forEach((id, i) => { if (m.endings[id]) v.end += 2 ** i; });
   /* mixed radix, about 7.4e14 combinations: every step stays an exact integer, well under 2^53 */
   for (let i = PERK_RADIX4.length - 1; i >= 0; i--) { const [id, max] = PERK_RADIX4[i]; v.perks = v.perks * (max + 1) + clamp(m.perks[id] || 0, 0, max); }
-  for (const k of BANK) v[k] = m.earned[k];
+  for (const k of BANK) { v[k] = m.earned[k]; v['l' + k] = (m.lost || {})[k] || 0; }
   if (t) {
     Object.assign(v, { te: t.e, tn: t.n, th: t.h, tk: t.k, td: t.d, tm: t.m, tf: t.f, tp: t.p, tw: t.w, to: 0 });
     for (const n of new Set(Array.isArray(t.o) ? t.o.map(Math.floor) : [])) if (n >= 1 && n <= 40) v.to += 2 ** (n - 1);
     const l = t.l - LIGHT_SPANS[0], z = t.z - DARK_SPANS[0];
     if (Number.isInteger(l) && Number.isInteger(z) && l >= 0 && l < 7 && z >= 0 && z < 3 && t.l <= LIGHT_SPANS[1] && t.z <= DARK_SPANS[1]) Object.assign(v, { tl: l, tz: z });
   }
-  for (const [k, w] of PCODE4) { const x = clamp(Math.floor(+v[k]) || 0, 0, 2 ** w - 1); for (let i = w - 1; i >= 0; i--) bits.push(Math.floor(x / 2 ** i) % 2); }
+  for (const [k, w] of PCODE5) { const x = clamp(Math.floor(+v[k]) || 0, 0, 2 ** w - 1); for (let i = w - 1; i >= 0; i--) bits.push(Math.floor(x / 2 ** i) % 2); }
   const sum = pcodeSum(bits);
   for (let i = PCODE_SUM - 1; i >= 0; i--) bits.push((sum >>> i) & 1);
   let out = '';
@@ -6666,16 +6702,16 @@ function progressCode(m, t) {
   return out;
 }
 /* Case, spaces and dashes don't matter, and I, L and O read as 1, 1 and 0. Returns { m } for useCode(), plus t, the
-   latest term in brief, from a 40- or 50-character code (null when it had no term on record; its light and dark are
-   null when the code or the term came before terms drew their length), and ver, the code's version (1-4); or null if
+   latest term in brief, from a 40-, 50- or 60-character code (null when it had no term on record; its light and dark are
+   null when the code or the term came before terms drew their length), and ver, the code's version (1-5); or null if
    the code is bad. */
 function readProgress(text) {
   const t = String(text || '').toUpperCase().replace(/[\s-]+/g, '').replace(/[IL]/g, '1').replace(/O/g, '0');
-  if (![20, 40, 50].includes(t.length) || /[^0-9A-HJKMNP-TV-Z]/.test(t)) return null;
+  if (![20, 40, 50, 60].includes(t.length) || /[^0-9A-HJKMNP-TV-Z]/.test(t)) return null;
   const bits = [], v = {};
   for (const c of t) { const n = B32.indexOf(c); for (let i = 4; i >= 0; i--) bits.push((n >> i) & 1); }
-  const F = PCODES[bits[0] * 2 + bits[1]];   /* the version, the first two bits */
-  if (PCODE_LEN.get(F) !== t.length) return null;
+  const F = t.length === 60 ? PCODE5 : PCODES[bits[0] * 2 + bits[1]];   /* the version, the first two bits; 60 characters is PCODE5 */
+  if (PCODE_LEN.get(F) !== t.length || (F === PCODE5 && (bits[0] || bits[1]))) return null;
   let p = 0;
   for (const [k, w] of F) { let x = 0; for (let i = 0; i < w; i++) x = x * 2 + bits[p++]; v[k] = x; }
   let sum = 0;
@@ -6684,15 +6720,16 @@ function readProgress(text) {
   const endings = {}, perks = {};
   ENDING_ORDER.forEach((id, i) => { if (Math.floor(v.end / 2 ** i) % 2) endings[id] = true; });
   let q = v.perks;
-  for (const [id, max] of F === PCODE4 ? PERK_RADIX4 : PERK_RADIX1) { const r = q % (max + 1); q = Math.floor(q / (max + 1)); if (r) perks[id] = r; }
+  for (const [id, max] of F === PCODE4 || F === PCODE5 ? PERK_RADIX4 : PERK_RADIX1) { const r = q % (max + 1); q = Math.floor(q / (max + 1)); if (r) perks[id] = r; }
   if (q) return null;
-  const m = { endings, earned: { food: v.food, parts: v.parts, energy: v.energy }, perks, hard: v.hard, pv: 2 }, ver = v.v || 4;
+  const m = { endings, earned: { food: v.food, parts: v.parts, energy: v.energy }, perks, hard: v.hard, pv: 2 }, ver = F === PCODE5 ? 5 : v.v || 4;
+  if (F === PCODE5) m.lost = { food: v.lfood, parts: v.lparts, energy: v.lenergy };
   if (F === PCODE) return { m, ver };
   if (v.th > HARD.length) return null;
   m.runs = v.runs;
   const spans = [];
   for (let i = 0; i < 40; i++) if (Math.floor(v.to / 2 ** i) % 2) spans.push(i + 1);
-  const drawn = (F === PCODE3 || F === PCODE4) && v.tl < 7 && v.tz < 3, light = drawn ? LIGHT_SPANS[0] + v.tl : null, dark = drawn ? DARK_SPANS[0] + v.tz : null;
+  const drawn = (F === PCODE3 || F === PCODE4 || F === PCODE5) && v.tl < 7 && v.tz < 3, light = drawn ? LIGHT_SPANS[0] + v.tl : null, dark = drawn ? DARK_SPANS[0] + v.tz : null;
   if (drawn && (light > LIGHT_SPANS[1] || dark > DARK_SPANS[1])) return null;
   return { m, ver, t: v.tn ? { light, dark, state: v.te === 0 ? 'under way' : v.te === 15 ? 'given up' : 'ended', ending: v.te >= 1 && v.te <= 14 ? ENDING_ORDER[v.te - 1] : null,
     span: v.tn, hard: v.th, orderSpans: spans, orders: v.tk, decisions: v.td, minutes: v.tm, food: v.tf, parts: v.tp, energy: v.tw } : null };
@@ -6702,9 +6739,9 @@ function useCode(o) {
   for (const id in got) if (ENDINGS[id] && got[id]) m.endings[id] = true;
   if (typeof runs === 'number' && isFinite(runs)) m.runs = Math.max(m.runs || 0, Math.floor(runs));
   /* The larger of each figure wins, so loading the same code twice, or an older one, never adds stock. */
-  const e2 = cleanBank(o.m && o.m.earned), p2 = cleanPerks(o.m && o.m.perks);
+  const e2 = cleanBank(o.m && o.m.earned), l2 = cleanBank(o.m && o.m.lost), p2 = cleanPerks(o.m && o.m.perks);
   if (!(o.m && o.m.pv === 2)) reprice(e2, p2);
-  for (const k of BANK) m.earned[k] = Math.max(m.earned[k], e2[k]);
+  for (const k of BANK) { m.earned[k] = Math.max(m.earned[k], e2[k]); m.lost[k] = Math.max(m.lost[k], l2[k]); }
   for (const id in p2) m.perks[id] = Math.max(m.perks[id] || 0, p2[id]);
   m.hard = Math.max(m.hard, clamp(Math.floor(o.m && o.m.hard) || 0, 0, HARD.length));
   saveMeta(m);
@@ -6714,7 +6751,7 @@ function useCode(o) {
 }
 function xferHTML() {
   const msg = UI.xferMsg ? `<span class="hint" role="status">${esc(UI.xferMsg)}</span>` : '';
-  if (UI.xfer === 'out') return `<div class="xfer"><label class="eyebrow" for="xfer-code">Your progress code</label><textarea id="xfer-code" class="pcode" readonly rows="2" spellcheck="false">${esc(UI.xferCode.slice(0, UI.xferCode.length / 2) + '\n' + UI.xferCode.slice(UI.xferCode.length / 2))}</textarea><div class="actions"><button class="btn small" data-act="xferclose">Done</button>${msg}</div></div>`;
+  if (UI.xfer === 'out') return `<div class="xfer"><label class="eyebrow" for="xfer-code">Your progress code</label><textarea id="xfer-code" class="pcode" readonly rows="3" spellcheck="false">${esc(UI.xferCode.match(/.{1,20}/g).join('\n'))}</textarea><div class="actions"><button class="btn small" data-act="xferclose">Done</button>${msg}</div></div>`;
   if (UI.xfer === 'full') return `<div class="xfer"><label class="eyebrow" for="xfer-code">The full term</label><p>Every choice and every span of this term, for a bug report or a playtest. It also loads on another device.</p><textarea id="xfer-code" readonly spellcheck="false">${esc(UI.xferCode)}</textarea><div class="actions"><button class="btn small" data-act="xferclose">Done</button>${msg}</div></div>`;
   if (UI.xfer === 'in') return `<div class="xfer"><label class="eyebrow" for="xfer-code">Enter a code</label><p>A progress code adds its endings, advantages and hardship to what is here, and banked stock takes the larger figure. An older long save code also replaces any term saved here.</p><input id="xfer-code" class="pcode" spellcheck="false" autocomplete="off" autocapitalize="characters" value="${esc(UI.xferDraft)}"><div class="actions"><button class="btn small primary" data-act="xferload">Load it</button><button class="btn small" data-act="xferclose">Cancel</button>${msg}</div></div>`;
   const m = loadMeta(), any = Object.keys(m.endings).length || hasInheritance(m) || m.hard > 0, sv = loadSave();
@@ -6726,7 +6763,7 @@ function xferHTML() {
 const hasInheritance = m => Object.keys(m.perks).length > 0 || BANK.some(k => m.earned[k] > 0);
 const listAnd = a => a.length > 1 ? a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1] : a.join('');
 const stockText = o => listAnd(BANK.filter(k => o[k]).map(k => o[k] + ' ' + RNAME[k]));
-function freshPreview() { const m = loadMeta(); PREVIEW = newState('', 1); PREVIEW.hard = hardPick(m); harden(PREVIEW); if (!bare(PREVIEW)) inherit(PREVIEW, m.perks); } /* the title screen's gauges show what the next term starts with */
+function freshPreview() { const m = loadMeta(); PREVIEW = newState('', 1); PREVIEW.hard = hardPick(m); harden(PREVIEW); if (!bare(PREVIEW)) { inherit(PREVIEW, m.perks); carryInto(PREVIEW, m, false); } } /* the title screen's gauges show what the next term starts with */
 const PERK_GROUPS = [['food', 'Food and the stores'], ['parts', 'Parts and repairs'], ['energy', 'Power'], ['mixed', 'People']];
 function shopHTML() {
   const m = loadMeta(), b = bankOf(m);
@@ -6746,7 +6783,7 @@ const xferShut = () => { UI.xfer = null; UI.xferMsg = ''; UI.xferDraft = ''; };
 /* The progress code, and the finished term whole. Waking another governor clears the term, so this is the last place to copy it. */
 function endXferHTML() {
   if (UI.xfer === 'out' || UI.xfer === 'full') return xferHTML();
-  return `<div class="xfer"><span class="eyebrow">Progress code</span><p>Your endings, inheritance and hardship in fifty characters, to carry to another browser or device. It also notes this term in brief, for a playtest report.</p><div class="actions"><button class="btn small" data-act="xferout">Copy progress code</button><button class="textlink" data-act="xferfull">Copy the full term</button></div></div>`;
+  return `<div class="xfer"><span class="eyebrow">Progress code</span><p>Your endings, inheritance and hardship in sixty characters, to carry to another browser or device. It also notes this term in brief, for a playtest report.</p><div class="actions"><button class="btn small" data-act="xferout">Copy progress code</button><button class="textlink" data-act="xferfull">Copy the full term</button></div></div>`;
 }
 function leaveHTML() {
   /* S.left already includes the hardship bonus, so the store itself is read from S, and the bonus is named apart. */
@@ -6755,7 +6792,7 @@ function leaveHTML() {
     : L.pct >= 100 ? `Your term ends with ${store || 'nothing'} in store. All of it passes to the governors woken after you${h && stockText(L) ? `, and hardship ${ROMAN[h]} adds ${Math.round(HARD_PAY * h * 100)}%: ${stockText(L)}` : ''}.`
     : `Your term lasted ${Math.min(S.turn, LAST_SPAN)} of ${LAST_SPAN} spans, so ${L.pct}% of what was in store passes on${h ? `, with ${Math.round(HARD_PAY * h * 100)}% added for hardship ${ROMAN[h]}` : ''}${stockText(L) ? ': ' + stockText(L) : ', which comes to nothing'}.`;
   const hard = S.opened ? ` First light at this hardship opens hardship ${ROMAN[S.opened]}: ${HARD[S.opened - 1].name.toLowerCase()}. Choose it on the title screen.` : '';
-  return `<h3>What you leave behind</h3><div class="inh"><p>${esc(lead + hard)} Spend it on advantages that every later term starts with. Whatever you do not spend is kept.</p>${shopHTML()}</div>`;
+  return `<h3>What you leave behind</h3><div class="inh"><p>${esc(lead + hard)} Spend it on advantages that every later term starts with. ${esc(CARRY_RULE)}</p>${shopHTML()}</div>`;
 }
 function inheritTitleHTML() {
   const m = loadMeta();
@@ -6763,7 +6800,18 @@ function inheritTitleHTML() {
   const n = Object.keys(m.perks).length, b = bankOf(m), left = {};
   for (const k of BANK) left[k] = Math.max(0, b[k]);
   return `<details class="inh-t" data-k="inh"${UI.open.inh ? ' open' : ''}><summary><span class="eyebrow">The inheritance</span>${n ? plural(n, 'advantage') : 'No advantages yet'} · ${stockText(left) || 'nothing'} to spend</summary>` +
-    `<p>What earlier terms left in store, and the advantages bought with it. Every term you begin from now on starts with them.</p>${shopHTML()}</details>`;
+    `<p>What earlier terms left in store, and the advantages bought with it. Every term you begin from now on starts with them. ${esc(CARRY_RULE)}</p>${shopHTML()}</details>`;
+}
+const CARRY_RULE = `Spend it before the next term begins: that term starts with ${CARRY_PCT}% of what is left, at most ${stockText(CARRY_CAP)}, and the rest is lost.`;
+/* Said beside the button that begins a term, since beginning one spends the bank. */
+function carryHintHTML() {
+  const m = loadMeta();
+  if (m.hardOn >= BARE) return '';
+  const b = bankOf(m), c = carryOf(m), left = {}, lost = {};
+  for (const k of BANK) { left[k] = Math.max(0, b[k]); lost[k] = left[k] - c[k]; }
+  if (!stockText(left)) return '';
+  const took = stockText(c), gone = stockText(lost);
+  return `<p class="hint carry">Unspent inheritance: ${esc(stockText(left))}. ${took ? `A new term starts with ${esc(took)} of it${gone ? `, and the rest is lost: ${esc(gone)}` : ''}.` : 'A new term gets none of it: all of it is lost.'} Spend it under “The inheritance” first.</p>`;
 }
 function titleHTML() {
   const sv = loadSave();
@@ -6773,7 +6821,7 @@ function titleHTML() {
     `<li>${ico('map')}<span>Between decisions, send your work crews to sites on the map to repair them, build on them or strip them.</span></li>` +
     `<li>${ico('sun')}<span>After ${numW(LIGHT_SPANS[0])} to ${numW(LIGHT_SPANS[1])} spans the sun goes under the horizon for ${numW(DARK_SPANS[0])} to ${numW(DARK_SPANS[1])}. Each term draws its own. Everything you build is for that.</span></li></ul>` +
     `<div class="field"><label class="eyebrow" for="gov-name">Governor’s name</label><input id="gov-name" type="text" maxlength="24" autocomplete="off" spellcheck="false" value="${esc(UI.name)}"></div>` +
-    `<div class="actions">` + (sv && sv.phase !== 'ended'
+    carryHintHTML() + `<div class="actions">` + (sv && sv.phase !== 'ended'
       ? (UI.confirmBegin
         ? `<span class="hint">Abandon Governor ${esc(sv.name)}’s term? Nothing in store passes on.</span><button class="btn" data-act="begin" data-id="beginyes">Yes, start a new term</button><button class="btn primary" data-act="beginno" id="btn-main">Keep it</button>`
         : `<button class="btn primary" data-act="resume" id="btn-main">Continue as Governor ${esc(sv.name)}, ${sv.turn > 0 ? 'span ' + Math.min(sv.turn, LAST_SPAN) : 'day one'}</button><button class="btn" data-act="begin" data-id="begin">Start a new term</button>`)
@@ -6997,7 +7045,7 @@ function act(a, d) {
     case 'xferin': UI.xfer = 'in'; UI.xferMsg = ''; UI.xferDraft = ''; break;
     case 'xferload': {
       const v = ($('#xfer-code') || {}).value || '', o = readProgress(v) || readCode(v);
-      if (!o) { UI.xferDraft = v; UI.xferMsg = /HALFLIGHT1:/i.test(v) ? 'That code could not be read. Check that all of it was copied.' : 'That code could not be read. A progress code is 50 letters and numbers (40 or 20 in older ones); check each one.'; break; }
+      if (!o) { UI.xferDraft = v; UI.xferMsg = /HALFLIGHT1:/i.test(v) ? 'That code could not be read. Check that all of it was copied.' : 'That code could not be read. A progress code is 60 letters and numbers (50, 40 or 20 in older ones); check each one.'; break; }
       UI.xfer = null; UI.xferDraft = ''; UI.confirmBegin = false; UI.xferMsg = useCode(o); freshPreview(); top = true; break;
     }
     case 'xferclose': xferShut(); break;
