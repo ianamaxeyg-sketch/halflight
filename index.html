@@ -804,7 +804,13 @@ function avgTrust(s = S) { let a = 0, n = 0; for (const id in s.chars) { a += s.
    the term has been, the promises broken, the names cut in it and any batons used on a sit-down. Centered on an ordinary term (morale 50, trust 70). */
 const support = (s = S) => clamp(Math.round(50 + (s.morale - 50) * 0.9 + (avgTrust(s) - 70) * 0.35 + s.axes.candor * 0.6 + s.axes.rule * 0.4
   - s.goals.filter(g => g.state === 'broken').length * 1.5 - (s.dead - 38) * 0.15 - (s.flags.broke_strike ? 5 : 0)), 0, 100);
-const voteLine = s => `On the same ballot the colony votes on you. Support today is about ${support(s)} percent, and 50 keeps the office.`;
+/* Spans until the count: when the pending election_result is due (a sit-down can concede an election already called),
+   else the two a new call sets. It is counted from support then, ±4, as election_result.enter rolls it. */
+const countIn = s => { const p = s.pending.find(x => x.ev === 'election_result'); return p ? Math.max(1, p.due - s.turn) : 2; };
+const voteLine = s => {
+  const n = countIn(s);
+  return `On the same ballot the colony votes on you. Support today is about ${support(s)} percent, and 50 keeps the office. It is counted ${n === 1 ? 'next span' : 'in ' + numW(n) + ' spans'}, from support then, and can land four points to either side.`;
+};
 /* Councillors who have left the table: Hadley once he lives at the Hollows, Patience once muted, Bao once arrested.
    Their trust still moves, but they say nothing in council and its favors and grudges no longer come from them. */
 /* Hadley is out on the shelf for the span before he walks in, nine days by his own account. */
@@ -1591,7 +1597,7 @@ Object.assign(ORDERS, {
   },
   ice_fix: repair('ice', 'Shore up the cut', 'put a crew on the Ice Works', 'hadley', 'New props, a relaid haul road, and the melt line lagged.'),
   salvage: {
-    site: 'wreck', label: 'Send a salvage crew', desc: s => 'Brings back ' + salvRange(s).join(' to ') + ' parts. About ' + s.salvage + ' left in the field.', memo: 'sent salvage crews',
+    site: 'wreck', label: 'Send a salvage crew', desc: s => 'Brings back ' + salvRange(s).join(' to ') + ' parts. About ' + s.salvage + ' left in the field. 8% chance one of the crew does not come back: morale −1.', memo: 'sent salvage crews',
     can: s => s.salvage > 0 || 'The field is picked clean',
     run: s => {
       const n = Math.min(s.salvage, Math.round(rint(22, 30) * (s.flags.rail ? 1.33 : 1) * modMul(s, 'salvage')));
@@ -3052,7 +3058,7 @@ Object.assign(EVENTS, {
       {
         label: 'Give them the date, and nail up the ledger.', logic: voteLine, fx: { morale: 6 }, tags: { consent: 3, candor: 1 }, trust: { moreau: 8 }, log: 'conceded an election and opened the ration ledger',
         run: s => { if (s.flags.election !== 'called') { delete s.seen.election_result; flag('election', 'called'); later(2, { ev: 'election_result', label: 'The colony votes' }); } flag('ledger_open'); },
-        out: `You take the ledger off your own desk and hold it against the wall while a rack tech drives the nails. “Two spans,” you say. The Commons gets to its feet all at once, like one animal. The pumps are running again inside the hour.`
+        out: s => `You take the ledger off your own desk and hold it against the wall while a rack tech drives the nails. “${countIn(s) === 1 ? 'Next span' : NumW(countIn(s)) + ' spans'},” you say. The Commons gets to its feet all at once, like one animal. The pumps are running again inside the hour.`
       },
       {
         label: 'Send in the Watch. Clear the floor.', logic: 'One or two will die. The Racks lose 12% for three spans, and Moreau will not forget it.', risk: 'People will be hurt', fx: { morale: -9 }, tags: { decree: 3, watch: 2 }, infl: { kovac: 8, moreau: -8 }, log: 'broke the Commons sit-down with the Watch',
@@ -5591,7 +5597,7 @@ template('tpl_rumour', {
     { label: 'Publish the figures on the Commons wall.', logic: 'If the story is false, the figures kill it: morale +3. If it is true, they confirm it: morale −2, but nobody can say they were lied to, and Moreau’s trust +3.',
       tags: { candor: 2 }, log: 'answered a rumor with the figures',
       run: s => { const p = TP('tpl_rumour'); if (p.tr) { gain('morale', -2); trust('moreau', 3); return 'The figures go up, and they say what the story said. People read them in silence. Nobody calls you a liar.'; } gain('morale', 3); return 'The figures go up, and the story dies in front of them. People feel foolish, and then relieved.'; } },
-    { label: 'Deny it from the Plate.', logic: 'If the story is false, morale +1. If it is true, 50% chance the denial comes apart within three spans: morale −5, and Moreau’s trust −6.',
+    { label: 'Deny it from the Plate.', logic: 'Morale +1. If the story is true, 50% chance the denial comes apart within three spans: morale −5, and Moreau’s trust −6.',
       tags: { sealed: 2 }, log: 'denied a rumor from the Plate',
       run: s => { const p = TP('tpl_rumour'); gain('morale', 1); if (p.tr && chance(0.5)) after(rint(2, 3), 'The denial', { fx: { morale: -5 }, trust: { moreau: -6 }, note: 'denied something true from the Plate', k: 'bad', text: 'The truth came out, the way it does, and the denial came with it. Morale −5.' }); return 'You deny it in a clear voice. Most of them want to believe you, so most of them do.'; } },
     { label: 'Have the Watch find who started it.', note: 'Morale −2. The story stops, for now.', fx: { morale: -2 }, tags: { watch: 2, decree: 1 }, log: 'set the Watch on a rumor',
@@ -6040,7 +6046,7 @@ function guideHTML() {
   <p class="eyebrow">Mirror Field</p>
   <ul class="g-orders"><li><b>Raise more mirrors</b> ${cost('16 parts')} More power while there is light. Not after span ${sp(16) - 1}.</li></ul>
   <p class="eyebrow">The Wreck</p>
-  <ul class="g-orders"><li><b>Send a salvage crew</b> ${cost('free')} Brings back ${salvRange().join(' to ')} parts. Now and then someone does not come back.</li><li><b>Wake a cohort of ${COHORT}</b> ${cost('free')} More hands and more mouths. Morale +3.</li></ul>
+  <ul class="g-orders"><li><b>Send a salvage crew</b> ${cost('free')} Brings back ${salvRange().join(' to ')} parts. 8% chance one of the crew does not come back: morale −1.</li><li><b>Wake a cohort of ${COHORT}</b> ${cost('free')} More hands and more mouths. Morale +3.</li></ul>
   <p class="eyebrow">The Keel</p>
   <ul class="g-orders"><li><b>Open the floor of the Commons</b> ${cost('free')} Morale +3. Every other span.</li><li><b>Seal and lag the dormitories</b> ${cost('16 parts')} Cuts the heating load in the Dimming.</li></ul>
   <p class="eyebrow">Tally House and Infirmary</p>
@@ -6065,7 +6071,7 @@ function guideHTML() {
   const policy = `<p>Both settings are under Colony. ${show('colony', 'the Colony tab')}</p>
   <ul>
     <li><b>Rations.</b> Lean eats a quarter less and drags morale down. Standard is the full plate. Generous eats a fifth more and lifts morale.</li>
-    <li><b>Shifts.</b> Long shifts add a work crew and 12% to the Racks. Morale falls, and now and then someone dies in an accident.</li>
+    <li><b>Shifts.</b> Long shifts add a work crew and 12% to the Racks. Morale falls, and each span there is a 14% chance someone dies in an accident: morale −2.</li>
     <li>A change applies when the span ends. If you promised the colony a ration, cutting it breaks the promise.</li>
   </ul>`;
 
@@ -6907,7 +6913,7 @@ function colonyHTML() {
   const s = V(), e = econ(s, Math.max(1, s.turn)), live = S && S.turn >= 1 && S.phase !== 'ended', lock = live && shiftLock();
   const seg = (k, opts) => `<div class="seg" role="group">` + opts.map(([v, label]) => `<button data-act="policy" data-k="${k}" data-v="${v}" data-id="${k}-${v}" aria-pressed="${s.policy[k] === v}" ${live && !(lock && k === 'shifts' && v === 'normal') ? '' : 'disabled'}>${label}</button>`).join('') + `</div>`;
   const RD = { lean: 'The light plate. Eats a quarter less; morale suffers.', tiered: 'Full plates for heavy labor and children only.', standard: 'The full plate.', generous: 'Eats a fifth more; morale lifts.' };
-  const SD = { normal: 'Ten-hour shifts.', long: 'Fourteen-hour shifts: one more work crew and 12% more from the Racks. Morale suffers, and people get hurt.' };
+  const SD = { normal: 'Ten-hour shifts.', long: 'Fourteen-hour shifts: one more work crew and 12% more from the Racks. Morale suffers, and each span there is a 14% chance someone dies in an accident: morale −2.' };
   const ro = [['lean', 'Lean']].concat(s.policy.ration === 'tiered' ? [['tiered', 'Tiered']] : [], [['standard', 'Standard'], ['generous', 'Generous']]);
   const n = v => (v >= 0 ? '+' : '−') + Math.abs(Math.round(v));
   const row = (label, v, cls) => `<tr${cls ? ` class="${cls}"` : ''}><th scope="row">${label}</th><td>${n(v)}</td></tr>`;
