@@ -2176,9 +2176,9 @@ Object.assign(EVENTS, {
         out: `Something in Hadley’s shoulders comes down a centimetre. “Didn’t expect that from the Keel,” he says. The surgeon takes the fingers that afternoon. He draws the fair copy of the map left-handed.`
       },
       {
-        label: 'Confine him to the Keel. Orders are orders.', tags: { decree: 1, watch: 1 }, trust: { hadley: -8 }, log: 'confined Hadley for leaving without orders',
+        label: 'Confine him to the Keel until the map is filed. Orders are orders.', tags: { decree: 1, watch: 1 }, trust: { hadley: -8 }, log: 'confined Hadley for leaving without orders',
         run: s => { s.sites.hollows.known = true; later(2, { ev: 'hollows_report', label: 'What to do about the Hollows' }); },
-        out: `Hadley takes confinement the way he takes weather. The map goes into the charter cabinet. Within two spans every outrider in the colony can draw it from memory, and none of them learned it from you.`
+        out: `Hadley takes confinement the way he takes weather. The map goes into the charter cabinet. Within two spans every outrider in the colony can draw it from memory, and none of them learned it from you. Hadley is back on the shelf by then, and does not mention it.`
       },
       {
         label: 'Dock his rations for a span, and use the map.', note: 'Discipline, on the record. The Hollows go on the map.',
@@ -2286,7 +2286,7 @@ Object.assign(EVENTS, {
         label: 'One kitchen, one table. Stop wasting food.', note: 'The colony eats 6% less from now on.',
         fx: { morale: 3 }, tags: { commons: 1 }, log: 'put the whole colony on one kitchen',
         run: () => mod({ id: 'longtable', label: 'The long table: one kitchen for everyone', k: 'foodUse', mul: 0.94 }),
-        out: `Forty private stoves go cold, and the long table is run out down the whole spine of the Commons. It saves a sixteenth of everything. It also means that for the first time since landfall the whole colony eats in the same room.`
+        out: `Forty dormitory stoves go cold, the mess hall’s three sittings become one, and the long table is run out down the whole spine of the Commons. It saves a sixteenth of everything. It also means that for the first time since landfall the whole colony eats at once.`
       },
       {
         label: 'Seal the dormitories against the cold.', note: 'Cuts the heating load during the Dimming.',
@@ -2664,7 +2664,7 @@ Object.assign(EVENTS, {
   hail_window: {
     kind: 'story', title: 'The Beam', site: 'ridge', who: 'reyes',
     text: s => [
-      `The Spire stands sixty metres over Signal Ridge, and the whole colony has walked up to stand beneath it. The *Slow Mercy* is in the beam. Reyes has the power routed and his hand over the key. There is charge for one burst, long enough for a few sentences, and no way to take them back.`,
+      `The Spire stands sixty metres over Signal Ridge, and ${s.flags.two_fires ? 'everyone on the ridge' : 'the whole colony'} has walked up to stand beneath it. The *Slow Mercy* is in the beam. Reyes has the power routed and his hand over the key. There is charge for one burst, long enough for a few sentences, and no way to take them back.`,
       `“Twenty-six months out,” he says. “If she diverts she’s here in about nine hundred days. Six hundred colonists and a working drive.” He looks at you. He has waited ${pluralW(Math.max(1, s.turn - sp(6)), 'span')} to ask this. “What do we say?”`
     ],
     choices: [
@@ -2853,7 +2853,7 @@ Object.assign(EVENTS, {
         out: s => `The case hisses when the seal breaks, eleven light-years from where it was meant to. Sixty courses. The fever is over in four days. ` + (here('patience', s) ? `“I have logged a charter breach,” Patience says. “I have also logged that I would have advised it. Those are separate columns.”` : `The breach is logged out at the wreck, in two columns, and nobody here gets to read either of them.`)
       },
       {
-        label: 'Ask for volunteers to nurse the east dormitory from inside.', note: 'Sealed, with help on the inside.', logic: s => `The Racks lose 8% for two spans. ${s.flags.screened >= s.turn ? 'Screening is running, so nobody dies of it.' : 'With no screening running, up to two of the nurses may die.'}`, risk: 'The nurses may sicken',
+        label: 'Ask for volunteers to nurse the east dormitory from inside.', note: 'Sealed, with help on the inside.', logic: s => `The Racks lose 8% for two spans. ${s.flags.screened >= s.turn ? 'Screening is running, so nobody dies of it.' : 'With no screening running, up to two people in the dormitory may die, one of them a nurse.'}`, risk: 'The nurses may sicken',
         fx: { morale: 2 }, tags: { mercy: 2, consent: 1 }, log: 'sent volunteers into the sealed east dormitory to nurse the sick',
         run: s => { mod({ id: 'quarantine', label: 'East dormitory nursed from inside', k: 'racks', mul: 0.92, for: 2 }); s.tmp.d = s.flags.screened >= s.turn ? 0 : rint(0, 2); if (s.tmp.d) kill(s.tmp.d); },
         out: s => `Fourteen volunteers walk into the east dormitory with masks and blankets, and the doors are chained behind them. They nurse it from inside for two spans. ` + (s.tmp.d === 1 ? `One volunteer does not come out.` : s.tmp.d ? `${NumW(s.tmp.d)} people do not come out, one of them a volunteer.` : `Everyone comes out, volunteers included, to a meal the whole Keel has saved up for.`)
@@ -2983,7 +2983,7 @@ Object.assign(EVENTS, {
   pathfinder_cairn: {
     kind: 'discovery', title: 'The Pathfinder', site: 'ice', who: s => away('hadley', s) ? null : 'hadley', pool: true, when: s => s.turn >= sp(4) && s.turn < sp(14),
     text: s => [
-      `One of Hadley’s outriders has found something on the high shelf that is not rock: a squat grey drum, half buried in rime, with a fleet survey stencil on its flank. A pathfinder probe. It has been sitting on Hesper for sixty-one years, watching the sun and writing down what it saw.`,
+      `One of Hadley’s outriders has found something on the high shelf that is not rock: a squat grey drum, half buried in rime, with a fleet survey stencil on its flank. A pathfinder probe. It has been sitting on Hesper for sixty-one years, watching the sun and writing down what it saw. Its uplink died in its first year. Whatever it learned, nobody at home ever heard.`,
       `Its isotope cell is still warm. Its memory holds five complete cycles of the libration. “${darkKnown(s) ? 'It knows exactly how long the dark lasts' : 'It knows exactly what this sun does'},” ${away('hadley', s) ? 'the outrider says' : 'Hadley says'}, “and how cold it gets, and when. It’s been waiting to tell someone.”`
     ],
     choices: [
@@ -3126,9 +3126,9 @@ Object.assign(EVENTS, {
   exodus: {
     kind: 'politics', title: 'Loaded Sledges', site: 'ice', who: 'hadley', pool: true, weight: 6,
     when: s => s.turn >= sp(9) && s.chars.hadley.trust < 28 && s.sites.hollows.known && s.flags.hollows !== 'settled' && s.flags.doctrine !== 'hollows',
-    text: () => [
+    text: s => [
       `The outriders are at the lock with loaded sledges. Forty people, more or less: Hadley’s survey crews, a dozen ice cutters, some families. They are not shouting. They are checking each other’s harness.`,
-      `“We’re going to the Hollows,” Hadley says. “I’ve stopped asking. I’m not taking anything that isn’t ours, and I’m not stopping anyone who wants to stay. But I’ve watched this ridge kill people for a year and a half, and I’m done watching.” He looks past you at the constables on the lock. “You can make this ugly. I’d rather you didn’t.”`
+      `“We’re going to the Hollows,” Hadley says. “I’ve stopped asking. I’m not taking anything that isn’t ours, and I’m not stopping anyone who wants to stay. But I’ve watched this ridge ${s.dead > 38 ? 'kill people' : 'try to kill us'} for a year and a half, and I’m done watching.” He looks past you at the constables on the lock. “You can make this ugly. I’d rather you didn’t.”`
     ],
     choices: [
       {
@@ -3624,7 +3624,10 @@ Object.assign(EVENTS, {
         tags: { consent: 1, decree: 1 }, log: 'put the charter amendment to the council',
         run: s => { s.tmp.ok = avgTrust() >= 50; if (s.tmp.ok) { flag('pledged'); gain('morale', 3); } else gain('morale', -2); },
         out: s => s.tmp.ok
-          ? `The council reads it round the long table and passes it back to you with five signatures already under Moreau’s. You add yours at the bottom. It is the first thing on Hesper the whole council has ever agreed on.`
+          ? `The council reads it round the long table and passes it back to you with ${numW(['kovac', 'adeyemi', 'reyes', 'bao', 'hadley'].filter(id => here(id, s)).length)} signatures already under Moreau’s. You add yours at the bottom.`
+            + (away('bao', s) ? ` Bao’s comes back from the lock-up a shift later, in a better hand than anyone’s.` : ``)
+            + (away('hadley', s) ? ` Hadley’s comes up the lamp line by runner.` : ``)
+            + ` It is the first thing on Hesper the whole council has ever agreed on.`
           : `The council reads it round the long table and hands it back unsigned, one excuse at a time. Moreau takes the sheet and folds it into her coat. “I will keep it,” she says, “for whoever is next.”`
       }
     ]
@@ -3667,8 +3670,8 @@ Object.assign(EVENTS, {
         `Nobody in the Hollows can see it happen. It has been dark in there since before there were people to mind it. The word comes down the lamp line from the ridge watch, a flash at a time: a sliver, a bead, a stain. Then the line goes still, and everyone in the great gallery knows what that means.`,
         `The mountain does not change at all. That, more than anything, is what makes people take hold of each other.`
       ] : [
-        (inSleep(s) ? `Everyone who is awake is on the sunward rail when it happens, ${numW(awakeN(s))} of you.` : `The whole colony is on the sunward rail when it happens.`) + ` The sun has been a sliver for two shifts. Now it is a line, and then a bead, and then a red stain on the edge of the Glare. And then the stain is only the memory of one.`,
-        `The cold comes at once, like a door opening. Behind you, the lamps of the Keel are the only light for a thousand kilometres.`
+        (inSleep(s) ? `Everyone who is awake${s.flags.two_fires ? ' on the ridge' : ''} is on the sunward rail when it happens, ${numW(awakeN(s))} of you.` : s.flags.two_fires ? `Everyone on the ridge is on the sunward rail when it happens.` : `The whole colony is on the sunward rail when it happens.`) + ` The sun has been a sliver for two shifts. Now it is a line, and then a bead, and then a red stain on the edge of the Glare. And then the stain is only the memory of one.`,
+        `The cold comes at once, like a door opening. Behind you, the lamps of the Keel${s.flags.two_fires ? ', and one lamp forty kilometres out at the Hollows, are' : ' are'} the only light for a thousand kilometres.`
       ];
       if (f === 'denied') out.push(`“Routine,” someone says behind you, quite clearly. “A wobble.” The word goes down the ${inH ? 'gallery' : 'rail'} like a lit fuse. They are not looking at the ${inH ? 'lamp line' : 'horizon'} any longer. They are looking at you, and Moreau does not have to say a single word.`);
       else if (f === 'blamed' && !here('patience', s)) out.push(`Nobody needs to hear it from the ship this time. Everyone ${inH ? 'in the gallery' : 'on the rail'} remembers being told that Patience had been wrong, and everyone can see what it had been right about. “It was right,” somebody says. “Somebody knew.” Nobody else ${inH ? 'in the gallery' : 'on the rail'} says anything at all.`);
@@ -3710,7 +3713,7 @@ Object.assign(EVENTS, {
         : `It is forty below at the lock, and falling. Frost has crept a metre in from every outside wall of the Keel, and the breath of three hundred people hangs in the corridors like smoke.`;
       return [
         open,
-        `Reyes brings you the heat budget on a single sheet. “This is the deep of it. ${NumW(sp(20) - sp(18))} spans. The Hearth is giving everything she has, and the reserve is ${numW(Math.round(s.energy))} of ${numW(s.cap)}. If we carry every load we are carrying now, ${e.energyNet < 0 ? 'we lose ' + numW(-e.energyNet) + ' a span' : 'we hold'}. Something can go cold, and it is yours to say what.”`
+        `${d === 'hollows' ? 'The heat budget comes down the relay from Reyes, a line at a time, and you copy it onto a single sheet.' : 'Reyes brings you the heat budget on a single sheet.'} “This is the deep of it. ${NumW(sp(20) - sp(18))} spans. The Hearth is giving everything she has, and the reserve is ${numW(Math.round(s.energy))} of ${numW(s.cap)}. If we carry every load we are carrying now, ${e.energyNet < 0 ? 'we lose ' + numW(-e.energyNet) + ' a span' : 'we hold'}. Something can go cold, and it is yours to say what.”`
       ];
     },
     choices: [
@@ -3743,7 +3746,7 @@ Object.assign(EVENTS, {
       },
       {
         label: '“We banked for this. Nothing goes cold.”', req: s => s.energy >= 75 || 'Needs 75 reserve power banked', fx: { morale: 5 }, tags: { wrights: 1 }, trust: { reyes: 4 }, log: 'carried every load through the deep dark on banked power',
-        out: () => `You show Reyes the reserve gauge. He looks at it for a long moment, and then at you, and something like respect happens to his face. “Well,” he says. “Somebody read the gauges.” The lamps stay lit. The ${inHollows() ? 'galleries' : 'dormitories'} stay warm. The vaults stay cold. It costs exactly what you put by to pay for it.`
+        out: () => `${inHollows() ? 'You send the reserve figure up the relay to Reyes. The line is quiet for a long moment, long enough that you check it is still live. Then: “Well. Somebody read the gauges.”' : 'You show Reyes the reserve gauge. He looks at it for a long moment, and then at you, and something like respect happens to his face. “Well,” he says. “Somebody read the gauges.”'} The lamps stay lit. The ${inHollows() ? 'galleries' : 'dormitories'} stay warm. The vaults stay cold. It costs exactly what you put by to pay for it.`
       }
     ]
   },
@@ -4707,7 +4710,7 @@ Object.assign(EVENTS, {
         label: '“You found it. You name it.”', note: 'He has been waiting to be asked.',
         tags: { outriders: 1 }, trust: { hadley: 4 }, log: 'asked Hadley to name the frost shelf',
         run: () => flag('shelf', 'reach'),
-        out: `He is quiet for a long moment. Then he writes, very small: *Lindiwe’s Reach.* He does not explain, and you do not ask. Later, Moreau tells you it was the name of the outrider who drew the first maps with him, and that it is on the Plate.`
+        out: `He is quiet for a long moment. Then he writes, very small: *Lindiwe’s Reach.* He does not explain, and you do not ask. Later, Moreau tells you it was the name of the surveyor who drew the first maps with him from orbit, in the week before the landing, and that it is on the Plate.`
       }
     ]
   },
@@ -5714,7 +5717,9 @@ const RITES = ['a naming day for a child born in the Keel', 'a cutting on the Pl
 template('tpl_rite', {
   kind: 'council', max: 2, gap: 7,
   when: s => s.turn >= sp(3),
-  roll: s => ({ site: 'keel', who: here('moreau', s) ? 'moreau' : null, i: rint(0, RITES.length - 1), by: npc('rite' + s.turn).name }),
+  /* No wedding rite until the first wedding has happened: that scene says the charter has no form for one.
+     No cutting on the Plate until someone has died since landfall: the Plate holds only the 38 of the landing until then. */
+  roll: s => { const ok = RITES.map((r, i) => i).filter(i => (i !== 2 || s.seen.first_wedding) && (i !== 1 || s.dead > 38)); return { site: 'keel', who: here('moreau', s) ? 'moreau' : null, i: ok[rint(0, ok.length - 1)], by: npc('rite' + s.turn).name }; },
   title: () => 'An Evening Off',
   text: p => [`${p.by} has asked for ${RITES[p.i]}. Not much: the Commons for an evening, some lamps, something better than ration paste if there is any.`,
     'Nobody has had an evening off since the last one, and nobody can remember when that was.'],
